@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Speaking Box</title>
+  <meta name="theme-color" content="#1f5f4a">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon.svg">
+  <style>
+    :root { --bg: #f7f5f0; --fg: #1d1d1b; --brand: #1f5f4a; }
+    @media (prefers-color-scheme: dark) { :root { --bg: #161816; --fg: #ecebe6; --brand: #6fc3a2; } }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100dvh; display: grid; place-items: center; padding: 16px;
+           background: var(--bg); color: var(--fg); font: 16px/1.5 system-ui, -apple-system, "Apple SD Gothic Neo", sans-serif; }
+    h1 { color: var(--brand); margin: 0 0 8px; font-size: 28px; }
+    main { text-align: center; }
+  </style>
+</head>
+<body>
+  <main id="app"></main>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
