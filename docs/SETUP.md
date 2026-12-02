@@ -5,13 +5,12 @@
 
 ## M0 (지금)
 - [x] GitHub 저장소: `stypple-ctrl/recording_test_app`
-- [ ] Supabase 프로젝트 생성 (리전: Northeast Asia (Seoul)) → Project URL과 anon key 알려 주기 (anon key는 공개용이라 알려 주셔도 됩니다)
-- [ ] Cloudflare 계정 → Workers & Pages → Pages → GitHub 저장소 연결
-  - 빌드 명령: 비워 둠 / 출력 폴더: `/` (저장소 루트)
+- [x] Supabase 프로젝트 `speaking-box` (서울, 무료) — 2026-12-02 생성, 이 컴퓨터와 연결됨. DB 비밀번호는 `.env`에만 있음
+- [x] Supabase CLI 설치·로그인
 
-## M1 전에 이 컴퓨터에 설치 (자동 테스트용)
-- [ ] Docker Desktop (Supabase 로컬 DB로 권한(RLS) 테스트)
-- [ ] Supabase CLI: `brew install supabase/tap/supabase`
+## M2 전에
+- [ ] Cloudflare 계정 → Workers & Pages → Pages → GitHub 저장소 연결 (휴대폰 녹음 테스트용)
+  - 빌드 명령: 비워 둠 / 출력 폴더: `/` (저장소 루트)
 
 ## M3 전에
 - [ ] Microsoft Azure 계정 + Speech 리소스 (발음 평가)
