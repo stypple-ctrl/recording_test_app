@@ -20,14 +20,17 @@ export const ID = {
   asgB: '00000000-0000-4000-b000-00000000000b',
   classC: '00000000-0000-4000-a000-00000000000c', // CSV 가져오기 테스트용
 };
+// 가짜 데이터지만 화면 확인이 헷갈리지 않게 실제 같은 이름을 씀. 진짜 학생과는 ID(00000000-…)와 이메일(@test.speakingbox.example.com)로 구분.
+const NAMES = ['김민준', '이서연', '박지호', '최하은', '정도윤', '강서아', '조예준', '윤지우', '장시우', '임수아'];
+const CLASS = { A: '초3 Apple', B: '초3 Banana', C: '초5 Cherry' };
 const stu = (n) => `00000000-0000-4000-c000-${String(n).padStart(12, '0')}`; // 1~5 A반, 6~10 B반
 const USERS = {
-  admin: { role: 'admin', name: '테스트 원장' },
-  teacherA: { role: 'teacher', name: '테스트 선생님A' },
-  teacherB: { role: 'teacher', name: '테스트 선생님B' },
-  stuA1: { role: 'student', name: '가짜학생1', student: stu(1) },
-  stuA2: { role: 'student', name: '가짜학생2', student: stu(2) },
-  stuB1: { role: 'student', name: '가짜학생6', student: stu(6) },
+  admin: { role: 'admin', name: '이정훈' },
+  teacherA: { role: 'teacher', name: '김지현' },
+  teacherB: { role: 'teacher', name: '박서윤' },
+  stuA1: { role: 'student', name: NAMES[0], student: stu(1) },
+  stuA2: { role: 'student', name: NAMES[1], student: stu(2) },
+  stuB1: { role: 'student', name: NAMES[5], student: stu(6) },
 };
 
 const PASSWORD = randomBytes(18).toString('base64url');
@@ -96,21 +99,21 @@ before(async () => {
   }
   const day = 86400e3;
   let r = await upsert('classes', [
-    { id: ID.classA, name: '테스트반 A', homeroom_teacher_id: prof.teacherA },
-    { id: ID.classB, name: '테스트반 B', homeroom_teacher_id: prof.teacherB },
+    { id: ID.classA, name: CLASS.A, homeroom_teacher_id: prof.teacherA },
+    { id: ID.classB, name: CLASS.B, homeroom_teacher_id: prof.teacherB },
   ]);
   assert.ok(r.status < 300, JSON.stringify(r.data));
   const students = Array.from({ length: 10 }, (_, i) => ({
-    id: stu(i + 1), name: `가짜학생${i + 1}`, grade: '초3', class_id: i < 5 ? ID.classA : ID.classB,
+    id: stu(i + 1), name: NAMES[i], grade: '초3', class_id: i < 5 ? ID.classA : ID.classB,
     consent_status: i === 1 ? 'pending' : 'agreed', profile_id: null,
   }));
   for (const k of ['stuA1', 'stuA2', 'stuB1']) students.find((s) => s.id === USERS[k].student).profile_id = prof[k];
   r = await upsert('students', students);
   assert.ok(r.status < 300, JSON.stringify(r.data));
   r = await upsert('assignments', [
-    { id: ID.asgA, class_id: ID.classA, title: '테스트 숙제 A', type: 'reading', status: 'published', due_at: new Date(Date.now() + 7 * day) },
-    { id: ID.asgADraft, class_id: ID.classA, title: '임시저장 숙제', type: 'reading', status: 'draft', due_at: new Date(Date.now() + 7 * day) },
-    { id: ID.asgB, class_id: ID.classB, title: '테스트 숙제 B', type: 'reading', status: 'published', due_at: new Date(Date.now() + 7 * day) },
+    { id: ID.asgA, class_id: ID.classA, title: 'Unit 2 따라 읽기', type: 'reading', status: 'published', due_at: new Date(Date.now() + 7 * day) },
+    { id: ID.asgADraft, class_id: ID.classA, title: 'Unit 4 따라 읽기', type: 'reading', status: 'draft', due_at: new Date(Date.now() + 7 * day) },
+    { id: ID.asgB, class_id: ID.classB, title: 'Unit 2 따라 읽기', type: 'reading', status: 'published', due_at: new Date(Date.now() + 7 * day) },
   ]);
   assert.ok(r.status < 300, JSON.stringify(r.data));
 });
@@ -301,7 +304,7 @@ test('반 코드로 이름 목록을 받음, 틀린 코드는 거부, DB 함수 
   const r = await fn({ action: 'roster', class_code: (await classCode(ID.classA)).toLowerCase() });
   assert.equal(r.data.ok, true, JSON.stringify(r.data));
   assert.equal(r.data.students.length, 5);
-  assert.ok(r.data.students.some((s) => s.name === '가짜학생4'));
+  assert.ok(r.data.students.some((s) => s.name === NAMES[3]));
   assert.equal((await fn({ action: 'roster', class_code: 'ZZZZZ9' })).data.reason, 'bad_code');
   const direct = await api('/rest/v1/rpc/class_roster', { method: 'POST', headers: anon, body: { p_class_code: 'X' } });
   assert.ok(direct.status >= 400, `막혀야 함: ${direct.status}`);
@@ -314,7 +317,7 @@ test('맞는 PIN이면 로그인되고, 로그인한 학생은 자기 정보만 
   assert.ok(r.data.session.refresh_token);
   const me = await api(`/rest/v1/students?select=id,name`, {
     headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${r.data.session.access_token}` } });
-  assert.deepEqual(me.data, [{ id: stu(4), name: '가짜학생4' }]);
+  assert.deepEqual(me.data, [{ id: stu(4), name: NAMES[3] }]);
   const again = await fn({ action: 'login', class_code: await classCode(ID.classA), student_id: stu(4), pin: '1234' });
   assert.equal(again.data.ok, true, '두 번째 로그인도 됨 (같은 계정 재사용)');
 });
@@ -363,10 +366,10 @@ test('반 만들기·수정은 원장만, 선생님은 못 함', async () => {
 });
 
 test('CSV 일괄 등록: 원장만, 10명 등록되고 PIN이 발급되어 로그인됨', async () => {
-  await upsert('classes', [{ id: ID.classC, name: '테스트반 C', is_active: true }]);
+  await upsert('classes', [{ id: ID.classC, name: CLASS.C, is_active: true }]);
   const tag = randomUUID().slice(0, 4);
   const csvRows = Array.from({ length: 10 }, (_, i) => ({
-    name: `가져온학생${i + 1}-${tag}`, grade: '초5', school: '가짜초', class_name: '테스트반 C', parent_phone: '010-0000-000' + i }));
+    name: `가져온학생${i + 1}-${tag}`, grade: '초5', school: '햇살초', class_name: CLASS.C, parent_phone: '010-0000-000' + i }));
   assert.match(JSON.stringify((await rpc('teacherA', 'import_students', { p_rows: csvRows })).data), /admin_only/);
   const r = await rpc('admin', 'import_students', { p_rows: csvRows });
   assert.equal(r.status, 200, JSON.stringify(r.data));
@@ -376,15 +379,18 @@ test('CSV 일괄 등록: 원장만, 10명 등록되고 PIN이 발급되어 로�
   assert.equal(login.data.ok, true, JSON.stringify(login.data));
   // 같은 파일을 또 올리면 중복으로 거부
   assert.match(JSON.stringify((await rpc('admin', 'import_students', { p_rows: csvRows })).data), /row_error:1:duplicate/);
-  // 테스트가 방금 만든 가짜 학생만 정리
-  await api(`/rest/v1/students?class_id=eq.${ID.classC}&name=like.${encodeURIComponent('가져온학생*')}`, { method: 'DELETE', headers: svc });
+  // 테스트가 방금 만든 가짜 학생만 정리 (로그인하며 생긴 계정 포함)
+  const mine = `class_id=eq.${ID.classC}&name=like.${encodeURIComponent('가져온학생*')}`;
+  const made = (await api(`/rest/v1/students?select=profiles(user_id)&${mine}&profile_id=not.is.null`, { headers: svc })).data;
+  await api(`/rest/v1/students?${mine}`, { method: 'DELETE', headers: svc });
+  for (const m of made) await api(`/auth/v1/admin/users/${m.profiles.user_id}`, { method: 'DELETE', headers: svc });
 });
 
 test('CSV에 틀린 줄이 하나라도 있으면 아무도 등록 안 됨', async () => {
   const before = (await rows('admin', `students?select=id&class_id=eq.${ID.classC}`)).data.length;
-  const bad = [{ name: '정상학생', class_name: '테스트반 C' }, { name: '이상학생', class_name: '없는반' }];
+  const bad = [{ name: '정상학생', class_name: CLASS.C }, { name: '이상학생', class_name: '없는반' }];
   assert.match(JSON.stringify((await rpc('admin', 'import_students', { p_rows: bad })).data), /row_error:2:class_not_found/);
-  const phone = [{ name: '전화학생', class_name: '테스트반 C', parent_phone: '02-123' }];
+  const phone = [{ name: '전화학생', class_name: CLASS.C, parent_phone: '02-123' }];
   assert.match(JSON.stringify((await rpc('admin', 'import_students', { p_rows: phone })).data), /row_error:1:bad_phone/);
   assert.equal((await rows('admin', `students?select=id&class_id=eq.${ID.classC}`)).data.length, before);
 });
