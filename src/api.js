@@ -26,12 +26,12 @@ export async function db(path, { method = 'GET', body, returning = false } = {})
 
 export const rpc = (fn, body) => db(`rpc/${fn}`, { method: 'POST', body });
 
-// AD-03 선생님 계정 서버 함수 (원장만)
-export async function adminUsers(body) {
+// 서버 함수(Edge Function) 부르기. 결과: 함수가 돌려준 { ok, ... } 또는 { ok:false, reason }
+export async function callFunction(name, body) {
   const s = await getSession();
   if (!s) return { ok: false, reason: 'auth' };
   try {
-    const res = await fetch(`${SUPABASE_URL}/functions/v1/admin-users`, {
+    const res = await fetch(`${SUPABASE_URL}/functions/v1/${name}`, {
       method: 'POST',
       headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${s.access_token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
@@ -41,6 +41,9 @@ export async function adminUsers(body) {
     return { ok: false, reason: 'network' };
   }
 }
+
+// AD-03 선생님 계정 서버 함수 (원장만)
+export const adminUsers = (body) => callFunction('admin-users', body);
 
 // ── 저장소 (비공개 버킷) ──
 // 파일 올리기. onProgress(0~1)로 진행률을 알려 줌(ST-09). 결과: { ok } 또는 { ok:false, error }

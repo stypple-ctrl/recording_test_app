@@ -89,8 +89,12 @@ export function recordPanel(hw, onSubmitted, { closed = false } = {}) {
       });
     } catch (e) { busy = false; return say(msg, false, audioErrorText(e)); }
     say(msg, true, '');
-    fill(box, h('p', { className: 'rec-dot', textContent: A.recording }), time,
+    // 읽을 문장(질문)을 녹음 화면 안에 크게 → 위아래로 스크롤하지 않고 보며 읽기
+    const script = hw.type === 'free_talk' ? hw.prompt_question : hw.reference_text;
+    fill(box, h('p', { className: 'rec-dot' }, A.recording, ' ', time),
+      script ? h('p', { className: 'script-text rec-script', textContent: script }) : null,
       hint, stop);
+    box.scrollIntoView({ block: 'start', behavior: 'smooth' });
     stop.onclick = () => { stop.disabled = true; rec.stop(); };
     const blob = await rec.finished;
     await Promise.all(saving);

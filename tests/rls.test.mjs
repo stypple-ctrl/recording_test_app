@@ -518,6 +518,23 @@ after(async () => {
   }
 });
 
+test('제출 기록: 선생님은 상태만 바꿀 수 있고, 녹음 위치·학생·회차는 못 바꿈', async () => {
+  const asg = await freshAssignment(ID.classA);
+  await submit('stuA1', asg, 1);
+  const [s] = (await api(`/rest/v1/submissions?select=id,audio_path&assignment_id=eq.${asg}`, { headers: svc })).data;
+  const patch = (body) => api(`/rest/v1/submissions?id=eq.${s.id}`, { method: 'PATCH', headers: as('teacherA'), body });
+  for (const body of [{ audio_path: `${ID.asgB}/${stu(6)}/1.wav` }, { student_id: stu(2) }, { attempt_no: 9 }, { is_late: true }]) {
+    const r = await patch(body);
+    assert.ok(r.status >= 400, `${JSON.stringify(body)}는 거부돼야 함: ${r.status}`);
+  }
+  assert.ok((await patch({ status: 'review_ready' })).status < 300, '상태는 바꿀 수 있음');
+  const [after] = (await api(`/rest/v1/submissions?select=audio_path,status&id=eq.${s.id}`, { headers: svc })).data;
+  assert.deepEqual(after, { audio_path: s.audio_path, status: 'review_ready' });
+  // 최고 권한으로도 정해진 모양이 아닌 위치는 못 넣음 (DB 규칙)
+  const bad = await api(`/rest/v1/submissions?id=eq.${s.id}`, { method: 'PATCH', headers: svc, body: { audio_path: '../x.wav' } });
+  assert.ok(bad.status >= 400, 'DB 규칙이 이상한 위치 거부');
+});
+
 test('숙제 글 길이: 서버가 제목 80자·문장 3000자 넘으면 거절', async () => {
   const post = (extra) => api('/rest/v1/assignments', { method: 'POST', headers: { ...as('teacherA'), Prefer: 'return=minimal' },
     body: { class_id: ID.classA, title: '길이 확인', type: 'reading', status: 'draft', due_at: new Date(Date.now() + 86400e3).toISOString(), ...extra } });
@@ -570,4 +587,38 @@ test('예시 음성: 담당 선생님만 올림, 학생은 게시된 숙제 것�
   assert.ok((await sign('stuA1', ID.asgADraft)).status >= 400, '임시저장 숙제 예시는 못 들음');
   assert.ok((await sign('stuB1', ID.asgA)).status >= 400, '다른 반 학생은 못 들음');
   await api('/storage/v1/object/model-audio', { method: 'DELETE', headers: svc, body: { prefixes: [`${ID.asgA}.wav`, `${ID.asgADraft}.wav`] } });
+});
+
+test('원어민 자동 음성: 그 반 선생님·원장만 부를 수 있고, 학생·다른 반 선생님은 거부', async () => {
+  const asg = await freshAssignment(ID.classA); // 문장 없는 숙제 → 허락된 사람은 "만들 것 없음"으로 끝남(Azure 안 부름)
+  const tts = (who) => api('/functions/v1/tts-model-audio', { method: 'POST',
+    headers: who === 'anon' ? anon : as(who), body: { assignment_id: asg } });
+  for (const who of ['stuA1', 'teacherB']) {
+    const r = await tts(who);
+    assert.equal(r.status, 403, `${who}는 거부돼야 함: ${JSON.stringify(r.data)}`);
+  }
+  assert.ok((await tts('anon')).status >= 400, '로그인 안 한 사람 거부');
+  for (const who of ['teacherA', 'admin']) {
+    const r = await tts(who);
+    assert.equal(r.status, 200, `${who}는 허용: ${JSON.stringify(r.data)}`);
+    assert.equal(r.data.skipped, 'no_text');
+  }
+  assert.equal((await rpc('stuA1', 'can_edit_assignment', { p_id: asg })).data, false);
+});
+
+test('원어민 자동 음성: 예시 음성 위치에 다른 경로를 적어 다른 파일을 지우게 할 수 없음', async () => {
+  const asg = await freshAssignment(ID.classA);
+  const other = await freshAssignment(ID.classB);
+  for (const bad of [`../recordings/${other}/x/1.wav`, `${other}.wav`, `${asg}.wav/../${other}.wav`]) {
+    const r = await api(`/rest/v1/assignments?id=eq.${asg}`, { method: 'PATCH', headers: as('teacherA'),
+      body: { model_audio_path: bad, model_audio_tts: true } });
+    assert.ok(r.status >= 400, `"${bad}"는 거부돼야 함: ${r.status}`);
+  }
+  const ok = await api(`/rest/v1/assignments?id=eq.${asg}`, { method: 'PATCH', headers: as('teacherA'),
+    body: { model_audio_path: `${asg}.wav`, model_audio_tts: true } });
+  assert.ok(ok.status < 300, '자기 숙제 이름은 허용');
+  const r = await api('/functions/v1/tts-model-audio', { method: 'POST', headers: as('teacherA'), body: { assignment_id: asg } });
+  assert.equal(r.data.skipped, 'no_text');
+  const [after] = (await api(`/rest/v1/assignments?select=model_audio_path,model_audio_tts&id=eq.${asg}`, { headers: svc })).data;
+  assert.deepEqual(after, { model_audio_path: null, model_audio_tts: false });
 });

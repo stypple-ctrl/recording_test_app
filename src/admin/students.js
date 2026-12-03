@@ -3,38 +3,16 @@ import t from '../i18n/ko.js';
 import { h, fill, say } from '../ui.js';
 import { db, rpc } from '../api.js';
 import { dbError } from './classes.js';
+import { readCsvFile, downloadCsv } from '../csv.js';
 
 const A = t.admin;
 const FILTER_KEY = 'admin_class_filter';
 const HEADERS = { 이름: 'name', 학년: 'grade', 학교: 'school', 반: 'class_name', 학부모연락처: 'parent_phone', 연락처: 'parent_phone' };
 
-// 따옴표("a,b")를 지원하는 작은 CSV 읽기
-export function parseCsv(text) {
-  const out = []; let row = []; let cell = ''; let q = false;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    if (q) {
-      if (ch === '"' && text[i + 1] === '"') { cell += '"'; i++; } else if (ch === '"') q = false; else cell += ch;
-    } else if (ch === '"') q = true;
-    else if (ch === ',') { row.push(cell); cell = ''; }
-    else if (ch === '\n' || ch === '\r') {
-      if (ch === '\r' && text[i + 1] === '\n') i++;
-      row.push(cell); out.push(row); row = []; cell = '';
-    } else cell += ch;
-  }
-  if (cell || row.length) { row.push(cell); out.push(row); }
-  return out.filter((r) => r.some((c) => c.trim()));
-}
-
-// 엑셀이 저장한 CSV는 UTF-8일 수도, 옛 한글(EUC-KR)일 수도 있음
-async function readCsvFile(file) {
-  const buf = await file.arrayBuffer();
-  let text;
-  try { text = new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { text = new TextDecoder('euc-kr').decode(buf); }
-  const [head, ...body] = parseCsv(text.replace(/^﻿/, ''));
-  const keys = (head ?? []).map((x) => HEADERS[x.replace(/\s/g, '')]);
+async function readStudentCsv(file) {
+  const { keys, rows } = await readCsvFile(file, HEADERS);
   if (!keys.includes('name') || !keys.includes('class_name')) return { error: A.csvNeedHeaders };
-  return { rows: body.map((r) => Object.fromEntries(keys.map((k, i) => [k, (r[i] ?? '').trim()]).filter(([k]) => k))) };
+  return { rows };
 }
 
 function importError(error, rows) {
@@ -117,7 +95,7 @@ export async function showStudents(el) {
   csvInput.onchange = async () => {
     const file = csvInput.files[0];
     if (!file) return;
-    const r = await readCsvFile(file);
+    const r = await readStudentCsv(file);
     if (r.error) { msg.textContent = r.error; return; }
     previewImport(r.rows);
   };
@@ -182,8 +160,6 @@ export async function showStudents(el) {
 
   function downloadSample() {
     const sample = `이름,학년,학교,반,학부모 연락처\n홍길동,초5,가나초,${cls.data[0]?.name ?? '반 이름'},010-1234-5678\n`;
-    const a = h('a', { href: URL.createObjectURL(new Blob(['﻿' + sample], { type: 'text/csv' })), download: A.sampleFile });
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    downloadCsv(A.sampleFile, sample);
   }
 }
