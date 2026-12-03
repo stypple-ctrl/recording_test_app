@@ -18,6 +18,7 @@ export const ID = {
   asgA: '00000000-0000-4000-b000-00000000000a',
   asgADraft: '00000000-0000-4000-b000-0000000000ad',
   asgB: '00000000-0000-4000-b000-00000000000b',
+  classC: '00000000-0000-4000-a000-00000000000c', // CSV 가져오기 테스트용
 };
 const stu = (n) => `00000000-0000-4000-c000-${String(n).padStart(12, '0')}`; // 1~5 A반, 6~10 B반
 const USERS = {
@@ -60,6 +61,7 @@ async function ensureUser(key) {
 }
 
 const tok = {};
+const uid = {};
 const as = (who) => ({ apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${tok[who]}` });
 const anon = { apikey: SUPABASE_ANON_KEY };
 const rows = async (who, q) => {
@@ -86,6 +88,7 @@ before(async () => {
     const p = await upsert('profiles', [{ user_id: userId, role: u.role, name: u.name }], 'user_id');
     assert.ok(p.status < 300, JSON.stringify(p.data));
     prof[key] = p.data[0].id;
+    uid[key] = userId;
     const t = await api('/auth/v1/token?grant_type=password', { method: 'POST', headers: anon,
       body: { email, password: PASSWORD } });
     assert.ok(t.data.access_token, JSON.stringify(t.data));
@@ -328,4 +331,108 @@ test('PIN 5번 틀리면 10분 잠김 (맞는 PIN도 거부), 다른 반 코드�
   await rpc('admin', 'set_student_pin', { p_student_id: stu(5), p_pin: '5555' }); // 원장이 풀어 줌
   const wrongClass = await fn({ action: 'login', class_code: await classCode(ID.classB), student_id: stu(5), pin: '5555' });
   assert.equal(wrongClass.data.reason, 'not_found');
+});
+
+// ── T1 선생님·원장 로그인 ──
+test('스스로 가입은 막혀 있음 (계정은 원장 초대로만)', async () => {
+  const r = await api('/auth/v1/signup', { method: 'POST', headers: anon,
+    body: { email: `stranger-${randomUUID()}@test.speakingbox.example.com`, password: randomBytes(12).toString('hex') } });
+  assert.ok(r.status >= 400, `가입이 열려 있음: ${r.status}`);
+});
+
+test('로그인 후 내 역할을 읽어 선생님/원장/학생을 구분할 수 있음', async () => {
+  const me = async (who) => (await rows(who, `profiles?select=role,name&user_id=eq.${uid[who]}`)).data[0]?.role;
+  assert.equal(await me('teacherA'), 'teacher');
+  assert.equal(await me('admin'), 'admin');
+  assert.equal(await me('stuA1'), 'student'); // 화면에서 선생님 로그인 거부
+  assert.equal((await rows('teacherA', `profiles?select=role&user_id=eq.${uid.admin}`)).data.length, 0, '남의 역할은 안 보임');
+});
+
+// ── AD-01 반 관리, AD-02 학생 관리 ──
+test('반 만들기·수정은 원장만, 선생님은 못 함', async () => {
+  const name = `테스트반 임시 ${randomUUID().slice(0, 6)}`;
+  const t = await api('/rest/v1/classes', { method: 'POST', headers: as('teacherA'), body: { name } });
+  assert.ok(t.status >= 400, '선생님이 반을 만들면 안 됨');
+  const a = await api('/rest/v1/classes', { method: 'POST', headers: { ...as('admin'), Prefer: 'return=representation' },
+    body: { name, feedback_level: 'basic' } });
+  assert.equal(a.status, 201, JSON.stringify(a.data));
+  assert.match(a.data[0].class_code, /^[0-9A-F]{6}$/, '반 코드 자동 생성');
+  const off = await api(`/rest/v1/classes?id=eq.${a.data[0].id}`, { method: 'PATCH', headers: as('admin'), body: { is_active: false } });
+  assert.ok(off.status < 300);
+  await api(`/rest/v1/classes?id=eq.${a.data[0].id}`, { method: 'DELETE', headers: svc }); // 테스트가 방금 만든 가짜 반만 정리
+});
+
+test('CSV 일괄 등록: 원장만, 10명 등록되고 PIN이 발급되어 로그인됨', async () => {
+  await upsert('classes', [{ id: ID.classC, name: '테스트반 C', is_active: true }]);
+  const tag = randomUUID().slice(0, 4);
+  const csvRows = Array.from({ length: 10 }, (_, i) => ({
+    name: `가져온학생${i + 1}-${tag}`, grade: '초5', school: '가짜초', class_name: '테스트반 C', parent_phone: '010-0000-000' + i }));
+  assert.match(JSON.stringify((await rpc('teacherA', 'import_students', { p_rows: csvRows })).data), /admin_only/);
+  const r = await rpc('admin', 'import_students', { p_rows: csvRows });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.length, 10);
+  assert.ok(r.data.every((x) => /^[0-9]{4}$/.test(x.pin) && x.class_code));
+  const login = await fn({ action: 'login', class_code: r.data[0].class_code, student_id: r.data[0].student_id, pin: r.data[0].pin });
+  assert.equal(login.data.ok, true, JSON.stringify(login.data));
+  // 같은 파일을 또 올리면 중복으로 거부
+  assert.match(JSON.stringify((await rpc('admin', 'import_students', { p_rows: csvRows })).data), /row_error:1:duplicate/);
+  // 테스트가 방금 만든 가짜 학생만 정리
+  await api(`/rest/v1/students?class_id=eq.${ID.classC}&name=like.${encodeURIComponent('가져온학생*')}`, { method: 'DELETE', headers: svc });
+});
+
+test('CSV에 틀린 줄이 하나라도 있으면 아무도 등록 안 됨', async () => {
+  const before = (await rows('admin', `students?select=id&class_id=eq.${ID.classC}`)).data.length;
+  const bad = [{ name: '정상학생', class_name: '테스트반 C' }, { name: '이상학생', class_name: '없는반' }];
+  assert.match(JSON.stringify((await rpc('admin', 'import_students', { p_rows: bad })).data), /row_error:2:class_not_found/);
+  const phone = [{ name: '전화학생', class_name: '테스트반 C', parent_phone: '02-123' }];
+  assert.match(JSON.stringify((await rpc('admin', 'import_students', { p_rows: phone })).data), /row_error:1:bad_phone/);
+  assert.equal((await rows('admin', `students?select=id&class_id=eq.${ID.classC}`)).data.length, before);
+});
+
+test('PIN 재발급은 원장만, PIN 칸은 원장도 직접 못 씀', async () => {
+  assert.match(JSON.stringify((await rpc('teacherA', 'issue_pins', { p_student_ids: [stu(3)] })).data), /admin_only/);
+  const r = await rpc('admin', 'issue_pins', { p_student_ids: [stu(3)] });
+  assert.equal(r.data.length, 1);
+  assert.match(r.data[0].pin, /^[0-9]{4}$/);
+  const w = await api(`/rest/v1/students?id=eq.${stu(3)}`, { method: 'PATCH', headers: as('admin'), body: { pin_hash: 'x' } });
+  assert.ok(w.status >= 400, 'pin_hash 직접 쓰기는 막혀야 함');
+  const move = await api(`/rest/v1/students?id=eq.${stu(3)}`, { method: 'PATCH', headers: as('teacherA'), body: { class_id: ID.classB } });
+  const still = await api(`/rest/v1/students?select=class_id&id=eq.${stu(3)}`, { headers: svc });
+  assert.equal(still.data[0].class_id, ID.classA, `선생님은 반 이동 못 함 (${move.status})`);
+});
+
+// ── AD-03 선생님 계정 (메일은 안 보내는 '링크' 방식으로만 테스트) ──
+const adminFn = (who, body) => api('/functions/v1/admin-users', { method: 'POST',
+  headers: who === 'anon' ? anon : as(who), body });
+
+test('선생님 초대·사용 중지는 원장만', async () => {
+  assert.equal((await adminFn('teacherA', { action: 'list' })).data.reason, 'admin_only');
+  assert.equal((await adminFn('anon', { action: 'list' })).data.reason, 'admin_only');
+  const email = `inv-${randomUUID().slice(0, 8)}@test.speakingbox.example.com`;
+  const inv = await adminFn('admin', { action: 'invite', email, name: '초대선생님', via: 'link', redirect_to: 'http://localhost:5173/' });
+  assert.equal(inv.data.ok, true, JSON.stringify(inv.data));
+  assert.match(inv.data.link, /type=invite/);
+  const again = await adminFn('admin', { action: 'invite', email, name: '또', via: 'link', redirect_to: 'http://localhost:5173/' });
+  assert.equal(again.data.ok, true, '아직 가입 안 했으면 다시 초대(새 링크) 가능');
+  assert.equal((await adminFn('admin', { action: 'invite', email: 'teachera@test.speakingbox.example.com', name: '중복', via: 'link' })).data.reason, 'exists');
+  const find = async () => (await adminFn('admin', { action: 'list' })).data.staff.find((x) => x.email === email);
+  const me = await find();
+  assert.deepEqual([me.role, me.active, me.joined], ['teacher', true, false]);
+  assert.equal((await adminFn('admin', { action: 'set_active', profile_id: me.profile_id, active: false })).data.ok, true);
+  assert.equal((await find()).active, false);
+  const adminRow = (await adminFn('admin', { action: 'list' })).data.staff.find((x) => x.role === 'admin');
+  assert.equal((await adminFn('admin', { action: 'set_active', profile_id: adminRow.profile_id, active: false })).data.reason, 'not_teacher');
+  // 테스트가 방금 만든 가짜 계정만 정리
+  const users = (await api('/auth/v1/admin/users?per_page=1000', { headers: svc })).data.users;
+  await api(`/auth/v1/admin/users/${users.find((u) => u.email === email).id}`, { method: 'DELETE', headers: svc });
+});
+
+// ── AD-04 녹음 동의 ──
+test('동의 상태는 원장만 바꿈, 선생님은 못 바꿈', async () => {
+  const q = `/rest/v1/students?id=eq.${stu(2)}`;
+  const t = await api(`${q}&select=id`, { method: 'PATCH', headers: { ...as('teacherA'), Prefer: 'return=representation' }, body: { consent_status: 'refused' } });
+  assert.equal(t.data.length ?? 0, 0, '선생님이 동의 상태를 바꾸면 안 됨');
+  const a = await api(`${q}&select=consent_status`, { method: 'PATCH', headers: { ...as('admin'), Prefer: 'return=representation' },
+    body: { consent_status: 'agreed', consent_at: '2026-12-01' } });
+  assert.equal(a.data[0].consent_status, 'agreed');
 });

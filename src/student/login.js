@@ -1,18 +1,12 @@
 // ST-01 학생 로그인 화면: 반 코드 → "누구세요?" → PIN 4자리
 import t from '../i18n/ko.js';
 import { studentLogin, setSession } from '../auth.js';
+import { h } from '../ui.js';
 
 const CODE_KEY = 'class_code';
 const remember = (code) => { try { localStorage.setItem(CODE_KEY, code); } catch { /* 무시 */ } };
 const recall = () => { try { return localStorage.getItem(CODE_KEY); } catch { return null; } };
 const forget = () => { try { localStorage.removeItem(CODE_KEY); } catch { /* 무시 */ } };
-
-// 작은 화면 조립 도우미 (이름은 textContent로만 넣음)
-function h(tag, props = {}, ...kids) {
-  const el = Object.assign(document.createElement(tag), props);
-  el.append(...kids.filter((k) => k != null));
-  return el;
-}
 
 function errorText(r) {
   if (r.reason === 'wrong_pin') return t.err.wrong_pin(r.tries_left ?? 0);
@@ -23,7 +17,7 @@ function errorText(r) {
   return t.err[r.reason] ?? t.err.server_error;
 }
 
-export function showStudentLogin(root, onDone) {
+export function showStudentLogin(root, onDone, onTeacher) {
   const saved = recall();
   saved ? askWho(saved) : askCode();
 
@@ -43,6 +37,7 @@ export function showStudentLogin(root, onDone) {
       h('p', { className: 'muted', textContent: t.codeHelp }),
       message ? h('p', { className: 'error', role: 'alert', textContent: message }) : null,
       form,
+      h('button', { className: 'link small', textContent: t.teacherEntry, onclick: onTeacher }),
     );
     input.focus();
   }
