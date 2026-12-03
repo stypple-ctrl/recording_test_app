@@ -1,18 +1,21 @@
-// A2 원장 관리 화면: 반 / 학생 / 선생님 / 동의 탭
+// 선생님·원장 첫 화면. 선생님은 숙제 탭만, 원장은 숙제 + 관리 탭(반 / 학생 / 선생님 / 동의)
 import t from '../i18n/ko.js';
-import { h } from '../ui.js';
+import { h, fill } from '../ui.js';
 import { showClasses } from './classes.js';
 import { showStudents } from './students.js';
 import { showTeachers } from './teachers.js';
 import { showConsent } from './consent.js';
+import { showAssignments } from '../teacher/assignments.js';
 
 const TAB_KEY = 'admin_tab';
-const TABS = {
+const ALL = {
+  homework: [t.hw.tab, showAssignments],
   classes: [t.admin.tabClasses, showClasses], students: [t.admin.tabStudents, showStudents],
   teachers: [t.admin.tabTeachers, showTeachers], consent: [t.admin.tabConsent, showConsent],
 };
 
-export function showAdmin(root, session, onLogout) {
+export function showStaffHome(root, session, onLogout) {
+  const TABS = session.role === 'admin' ? ALL : { homework: ALL.homework };
   root.classList.add('wide');
   const body = h('div', { className: 'admin-body' });
   const buttons = Object.entries(TABS).map(([key, [label]]) =>
@@ -25,13 +28,13 @@ export function showAdmin(root, session, onLogout) {
     TABS[key][1](body);
   }
 
-  root.replaceChildren(
+  fill(root,
     h('header', { className: 'bar' },
       h('strong', { textContent: t.helloStaff(session.name ?? '', session.role) }),
       h('button', { className: 'link', textContent: t.logout, onclick: onLogout })),
-    nav, body,
+    Object.keys(TABS).length > 1 ? nav : null, body,
   );
   let saved = null;
   try { saved = localStorage.getItem(TAB_KEY); } catch { /* 무시 */ }
-  open(TABS[saved] ? saved : 'classes');
+  open(TABS[saved] ? saved : 'homework');
 }
