@@ -1,6 +1,6 @@
 // M1 권한(RLS)·제출 규칙 자동 테스트.  실행: node --test tests/
 // 가짜 데이터만 사용. 서버 키는 .env 의 SUPABASE_SECRET_KEY 에서 읽음(커밋 안 됨).
-import { test, before } from 'node:test';
+import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { randomUUID, randomBytes } from 'node:crypto';
@@ -62,6 +62,7 @@ async function ensureUser(key) {
 
 const tok = {};
 const uid = {};
+const prof = {};
 const as = (who) => ({ apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${tok[who]}` });
 const anon = { apikey: SUPABASE_ANON_KEY };
 const rows = async (who, q) => {
@@ -82,7 +83,6 @@ const upload = (who, path) => api(`/storage/v1/object/recordings/${path}`, {
 });
 
 before(async () => {
-  const prof = {};
   for (const [key, u] of Object.entries(USERS)) {
     const { email, userId } = await ensureUser(key);
     const p = await upsert('profiles', [{ user_id: userId, role: u.role, name: u.name }], 'user_id');
@@ -449,4 +449,86 @@ test('동의 상태는 원장만 바꿈, 선생님은 못 바꿈', async () => {
   const a = await api(`${q}&select=consent_status`, { method: 'PATCH', headers: { ...as('admin'), Prefer: 'return=representation' },
     body: { consent_status: 'agreed', consent_at: '2026-12-01' } });
   assert.equal(a.data[0].consent_status, 'agreed');
+});
+
+// ── M2 / TC-01 숙제 만들기 ──
+test('숙제 만들기: 맡은 반에만, 만든 사람은 서버가 기록, 여러 반 중 하나라도 남의 반이면 전부 거부', async () => {
+  const body = (class_id, extra = {}) => ({ class_id, title: `테스트숙제 ${randomUUID().slice(0, 6)}`, type: 'reading',
+    reference_text: 'I like apples.', due_at: new Date(Date.now() + 86400e3).toISOString(), created_by: prof.teacherB, ...extra });
+  const ok = await api('/rest/v1/assignments?select=id,created_by,status', { method: 'POST',
+    headers: { ...as('teacherA'), Prefer: 'return=representation' }, body: [body(ID.classA)] });
+  assert.equal(ok.status, 201, JSON.stringify(ok.data));
+  assert.equal(ok.data[0].created_by, prof.teacherA, '만든 사람을 남으로 속일 수 없음');
+  assert.equal(ok.data[0].status, 'draft', '기본은 임시저장');
+  const mixed = await api('/rest/v1/assignments', { method: 'POST', headers: as('teacherA'), body: [body(ID.classA), body(ID.classB)] });
+  assert.ok(mixed.status >= 400, '남의 반이 섞이면 거부');
+  const tooLong = await api('/rest/v1/assignments', { method: 'POST', headers: as('teacherA'), body: [body(ID.classA, { max_sec: 301 })] });
+  assert.ok(tooLong.status >= 400, '최대 5분 넘으면 거부');
+  const bad = await api('/rest/v1/assignments', { method: 'POST', headers: as('teacherA'), body: [body(ID.classA, { min_sec: 60, max_sec: 30 })] });
+  assert.ok(bad.status >= 400, '최소가 최대보다 길면 거부');
+  // 학생은 임시저장 숙제를 못 봄
+  assert.equal((await rows('stuA1', `assignments?select=id&id=eq.${ok.data[0].id}`)).data.length, 0);
+  await api(`/rest/v1/assignments?id=eq.${ok.data[0].id}`, { method: 'DELETE', headers: svc }); // 방금 만든 가짜 숙제만 정리
+});
+
+// ── M2 / ST-02·03 학생 숙제 목록 ──
+test('내 숙제 목록: 남은 횟수와 "지금 낼 수 있는지"가 제출 규칙과 같음', async () => {
+  const mine = async (who, id) => (await rpc(who, 'my_homework', {})).data.find((x) => x.id === id);
+  const asg = await freshAssignment(ID.classA);
+  let h = await mine('stuA1', asg);
+  assert.deepEqual([h.attempts_left, h.block_reason, h.latest_status], [3, null, null]);
+  for (let n = 1; n <= 3; n++) await submit('stuA1', asg, n);
+  h = await mine('stuA1', asg);
+  assert.deepEqual([h.attempts_used, h.attempts_left, h.block_reason, h.latest_status], [3, 0, 'no_attempts_left', 'uploaded']);
+  const closed = await freshAssignment(ID.classA, { dueInDays: -5, lateInDays: -1 });
+  assert.equal((await mine('stuA1', closed)).block_reason, 'deadline_passed');
+  const late = await freshAssignment(ID.classA, { dueInDays: -1 });
+  assert.equal((await mine('stuA1', late)).block_reason, null, '지각 기간 안이면 낼 수 있음');
+  // 다른 반·임시저장 숙제는 목록에 없음
+  const list = (await rpc('stuA1', 'my_homework', {})).data.map((x) => x.id);
+  assert.ok(!list.includes(ID.asgB) && !list.includes(ID.asgADraft));
+  // 동의 안 했으면 막힘
+  await api(`/rest/v1/students?id=eq.${stu(2)}`, { method: 'PATCH', headers: svc, body: { consent_status: 'pending' } });
+  assert.equal((await mine('stuA2', asg)).block_reason, 'consent_required');
+  assert.equal((await rpc('teacherA', 'my_homework', {})).data.length, 0, '선생님에게는 빈 목록');
+});
+
+// 테스트가 만든 가짜 "테스트 제출" 숙제와 그 제출·녹음 파일만 정리 (다음 실행·화면 확인이 깨끗하도록)
+after(async () => {
+  // 가짜 반(A·B·C) 안의 것만: 실제 반에 같은 이름 숙제가 있어도 건드리지 않음 (12-5)
+  const fake = `class_id=in.(${ID.classA},${ID.classB},${ID.classC})`;
+  const asgs = (await api(`/rest/v1/assignments?select=id&${fake}&title=like.${encodeURIComponent('테스트 제출 *')}`, { headers: svc })).data;
+  if (!asgs.length) return;
+  const ids = asgs.map((a) => a.id).join(',');
+  const subs = (await api(`/rest/v1/submissions?select=audio_path&assignment_id=in.(${ids})`, { headers: svc })).data;
+  if (subs.length) {
+    await api('/storage/v1/object/recordings', { method: 'DELETE', headers: svc, body: { prefixes: subs.map((x) => x.audio_path) } });
+  }
+  for (const t of ['notifications', 'extra_attempts', 'submissions', 'assignments']) {
+    const col = t === 'assignments' ? 'id' : 'assignment_id';
+    const r = await api(`/rest/v1/${t}?${col}=in.(${ids})`, { method: 'DELETE', headers: svc });
+    assert.ok(r.status < 300, `${t} 정리 실패 ${JSON.stringify(r.data)}`);
+  }
+});
+
+test('숙제 글 길이: 서버가 제목 80자·문장 3000자 넘으면 거절', async () => {
+  const post = (extra) => api('/rest/v1/assignments', { method: 'POST', headers: { ...as('teacherA'), Prefer: 'return=minimal' },
+    body: { class_id: ID.classA, title: '길이 확인', type: 'reading', status: 'draft', due_at: new Date(Date.now() + 86400e3).toISOString(), ...extra } });
+  assert.ok((await post({ title: 'x'.repeat(81) })).status >= 400);
+  assert.ok((await post({ reference_text: 'x'.repeat(3001) })).status >= 400);
+});
+
+// ── M2 / TC-02 예시 음성 ──
+test('예시 음성: 담당 선생님만 올림, 학생은 게시된 숙제 것만 들음', async () => {
+  const put = (who, asg) => api(`/storage/v1/object/model-audio/${asg}.wav`, { method: 'POST',
+    headers: { ...as(who), 'Content-Type': 'audio/wav', 'x-upsert': 'true' }, raw: wav() });
+  const sign = (who, asg) => api(`/storage/v1/object/sign/model-audio/${asg}.wav`, { method: 'POST', headers: as(who), body: { expiresIn: 60 } });
+  assert.ok((await put('teacherA', ID.asgA)).status < 300, '담당 선생님은 올릴 수 있어야 함');
+  assert.ok((await put('teacherA', ID.asgADraft)).status < 300);
+  assert.ok((await put('teacherB', ID.asgA)).status >= 400, '다른 반 선생님은 못 올림');
+  assert.ok((await put('stuA1', ID.asgA)).status >= 400, '학생은 못 올림');
+  assert.equal((await sign('stuA1', ID.asgA)).status, 200, '학생은 게시된 숙제 예시를 들을 수 있음');
+  assert.ok((await sign('stuA1', ID.asgADraft)).status >= 400, '임시저장 숙제 예시는 못 들음');
+  assert.ok((await sign('stuB1', ID.asgA)).status >= 400, '다른 반 학생은 못 들음');
+  await api('/storage/v1/object/model-audio', { method: 'DELETE', headers: svc, body: { prefixes: [`${ID.asgA}.wav`, `${ID.asgADraft}.wav`] } });
 });
