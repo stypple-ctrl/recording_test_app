@@ -201,7 +201,7 @@ erDiagram
 | 서버 함수 `admin-users` | 원장 | 선생님 목록(이메일·가입 여부·사용 중지), 초대(메일 또는 링크), 사용 중지·다시 사용 |
 | `class_roster(반 코드)`, `check_student_pin(반 코드, 학생, PIN)` | 서버만 (로그인 함수) | 반 코드로 이름 목록, PIN 확인. 5번 틀리면 10분 잠김 |
 | `student_feedbacks()` | 학생 | 승인된 내 피드백만 돌려줌. 별점, 최종본(선생님 메모 제외), 승인 시각 |
-| `my_profile_id()`, `my_student_id()`, `my_class_id()`, `is_admin()` | 내부용 | 열쇠 규칙에서 "나"를 판별 |
+| `my_profile_id()`, `my_student_id()`, `my_class_id()`, `is_admin()` | 내부용 | 열쇠 규칙에서 "나"를 판별 (사용 중지된 계정은 my_profile_id·is_admin이 비거나 false) |
 | `teaches_class()`, `teaches_assignment()`, `teaches_submission()` | 내부용 | "내가 담당하는 반인가" 판별 |
 
 **제출이 거부되는 경우 (서버 메시지)**

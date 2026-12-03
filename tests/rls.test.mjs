@@ -427,6 +427,20 @@ test('선생님 초대·사용 중지는 원장만', async () => {
   await api(`/auth/v1/admin/users/${users.find((u) => u.email === email).id}`, { method: 'DELETE', headers: svc });
 });
 
+test('사용 중지된 선생님은 이미 로그인해 있어도 바로 0행', async () => {
+  const q = `students?select=id&class_id=eq.${ID.classB}`;
+  assert.equal((await rows('teacherB', q)).data.length, 5);
+  const ban = (d) => api(`/auth/v1/admin/users/${uid.teacherB}`, { method: 'PUT', headers: svc, body: { ban_duration: d } });
+  assert.ok((await ban('876000h')).status < 300);
+  try {
+    assert.equal((await rows('teacherB', q)).data.length, 0, '중지 후 같은 출입증으로 못 봐야 함');
+    assert.equal((await rows('teacherB', `assignments?select=id&class_id=eq.${ID.classB}`)).data.length, 0);
+  } finally {
+    await ban('none');
+  }
+  assert.equal((await rows('teacherB', q)).data.length, 5, '다시 사용하면 다시 보임');
+});
+
 // ── AD-04 녹음 동의 ──
 test('동의 상태는 원장만 바꿈, 선생님은 못 바꿈', async () => {
   const q = `/rest/v1/students?id=eq.${stu(2)}`;
