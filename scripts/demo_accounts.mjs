@@ -1,0 +1,62 @@
+// 원장님 체험용 계정 만들기 (가짜 데이터). 여러 번 돌려도 같은 결과.
+// - 체험 원장 정윤호 / 체험 선생님 김하늘(초4 Grape 담임) : 이메일 + 비밀번호
+// - 체험 학생 한예린(초4 Grape) : 반 코드 + PIN 1234
+// 비밀번호는 .env.demo 에만 저장(저장소에 안 올라감). 자동 테스트는 이 계정을 건드리지 않음.
+// 실행: node scripts/demo_accounts.mjs
+import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+
+const read = (f) => Object.fromEntries(readFileSync(new URL(`../${f}`, import.meta.url), 'utf8')
+  .split('\n').filter((l) => l.includes('=') && !l.startsWith('#')).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1).trim()]));
+const env = read('.env');
+const URL_ = 'https://mbnvpqyzapmevhwwkzpt.supabase.co';
+const SECRET = env.SUPABASE_SECRET_KEY;
+const PUB = readFileSync(new URL('../src/config.js', import.meta.url), 'utf8').match(/sb_publishable_[\w-]+/)[0];
+const svc = { apikey: SECRET, Authorization: `Bearer ${SECRET}`, 'Content-Type': 'application/json' };
+const DEMO = existsSync(new URL('../.env.demo', import.meta.url)) ? read('.env.demo') : {};
+const password = DEMO.DEMO_PASSWORD || randomBytes(9).toString('base64url');
+
+async function api(path, { method = 'GET', headers = svc, body } = {}) {
+  const res = await fetch(URL_ + path, { method, headers, body: body && JSON.stringify(body) });
+  const text = await res.text();
+  let data; try { data = JSON.parse(text); } catch { data = text; }
+  if (!res.ok) throw new Error(`${method} ${path} ${res.status} ${text}`);
+  return data;
+}
+
+async function user(email, role, name) {
+  const { users } = await api('/auth/v1/admin/users?per_page=1000');
+  let u = users.find((x) => x.email === email);
+  u = u
+    ? await api(`/auth/v1/admin/users/${u.id}`, { method: 'PUT', body: { password } })
+    : await api('/auth/v1/admin/users', { method: 'POST', body: { email, password, email_confirm: true } });
+  const [p] = await api('/rest/v1/profiles?on_conflict=user_id', { method: 'POST',
+    headers: { ...svc, Prefer: 'resolution=merge-duplicates,return=representation' }, body: [{ user_id: u.id, role, name }] });
+  return p.id;
+}
+
+const ADMIN = 'demo-admin@test.speakingbox.example.com';
+const TEACHER = 'demo-teacher@test.speakingbox.example.com';
+await user(ADMIN, 'admin', '정윤호');
+const teacherId = await user(TEACHER, 'teacher', '김하늘');
+
+const [grape] = await api(`/rest/v1/classes?select=id,class_code&name=eq.${encodeURIComponent('초4 Grape')}`);
+if (!grape) throw new Error('초4 Grape 반이 없음');
+await api(`/rest/v1/classes?id=eq.${grape.id}`, { method: 'PATCH', body: { homeroom_teacher_id: teacherId } });
+
+const [stu] = await api(`/rest/v1/students?select=id&class_id=eq.${grape.id}&name=eq.${encodeURIComponent('한예린')}`);
+if (!stu) throw new Error('한예린 학생이 없음');
+await api(`/rest/v1/students?id=eq.${stu.id}`, { method: 'PATCH', body: { consent_status: 'agreed' } });
+// PIN은 원장 권한 함수로만 정할 수 있음 → 체험 원장으로 로그인해서 정함
+const tok = await api('/auth/v1/token?grant_type=password', { method: 'POST',
+  headers: { apikey: PUB, 'Content-Type': 'application/json' }, body: { email: ADMIN, password } });
+await api('/rest/v1/rpc/set_student_pin', { method: 'POST',
+  headers: { apikey: PUB, Authorization: `Bearer ${tok.access_token}`, 'Content-Type': 'application/json' },
+  body: { p_student_id: stu.id, p_pin: '1234' } });
+
+writeFileSync(new URL('../.env.demo', import.meta.url), [
+  '# 체험용 계정 (가짜 데이터). 저장소에 올리지 않음.',
+  `DEMO_ADMIN_EMAIL=${ADMIN}`, `DEMO_TEACHER_EMAIL=${TEACHER}`, `DEMO_PASSWORD=${password}`,
+  `DEMO_STUDENT=초4 Grape(반 코드 ${grape.class_code}) 한예린, PIN 1234`, '',
+].join('\n'));
+console.log('체험 계정 준비 완료 → .env.demo');
