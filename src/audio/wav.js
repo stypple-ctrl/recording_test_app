@@ -36,8 +36,12 @@ export function encodeWav(samples, rate = RATE) {
   return new Blob([view], { type: 'audio/wav' });
 }
 
-// 한 번에: 원본 → { wav, duration }
-export async function toWav16k(blob) {
-  const samples = await decodeMono16k(blob);
+// 한 번에: 원본(여러 개면 이어 붙임 — 끊겼다 이어 녹음한 경우) → { wav, duration }
+export async function toWav16k(...blobs) {
+  const parts = [];
+  for (const b of blobs) parts.push(await decodeMono16k(b));
+  const samples = new Float32Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) { samples.set(p, at); at += p.length; }
   return { wav: encodeWav(samples), duration: samples.length / RATE, samples };
 }

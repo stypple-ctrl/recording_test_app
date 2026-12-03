@@ -15,16 +15,16 @@ export function audioErrorText(e) {
 }
 
 // 원본(녹음·파일) → WAV. 실패하면 이유가 붙은 오류를 던짐
-export async function standardize(blob) {
+export async function standardize(...blobs) {
   try {
-    return await toWav16k(blob);
+    return await toWav16k(...blobs);
   } catch {
     throw Object.assign(new Error('decode'), { reason: 'decode' });
   }
 }
 
 // 파일 길이(초). 브라우저가 모르면 0 → 변환 뒤 다시 확인
-function fileSeconds(file) {
+export function fileSeconds(file) {
   return new Promise((done) => {
     const el = new Audio(); const url = URL.createObjectURL(file);
     const end = (sec) => { URL.revokeObjectURL(url); done(Number.isFinite(sec) ? sec : 0); };

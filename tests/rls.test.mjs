@@ -506,9 +506,10 @@ after(async () => {
   const asgs = (await api(`/rest/v1/assignments?select=id&${fake}&title=like.${encodeURIComponent('테스트 제출 *')}`, { headers: svc })).data;
   if (!asgs.length) return;
   const ids = asgs.map((a) => a.id).join(',');
-  const subs = (await api(`/rest/v1/submissions?select=audio_path&assignment_id=in.(${ids})`, { headers: svc })).data;
-  if (subs.length) {
-    await api('/storage/v1/object/recordings', { method: 'DELETE', headers: svc, body: { prefixes: subs.map((x) => x.audio_path) } });
+  // 제출 안 된 채 올라간 파일(거절·다시 녹음 테스트)까지: 가짜 학생 10명 × 회차 1~10
+  for (const a of asgs) {
+    const paths = Array.from({ length: 100 }, (_, i) => `${a.id}/${stu(Math.floor(i / 10) + 1)}/${(i % 10) + 1}.wav`);
+    await api('/storage/v1/object/recordings', { method: 'DELETE', headers: svc, body: { prefixes: paths } });
   }
   for (const t of ['notifications', 'extra_attempts', 'submissions', 'assignments']) {
     const col = t === 'assignments' ? 'id' : 'assignment_id';
@@ -522,6 +523,20 @@ test('숙제 글 길이: 서버가 제목 80자·문장 3000자 넘으면 거절
     body: { class_id: ID.classA, title: '길이 확인', type: 'reading', status: 'draft', due_at: new Date(Date.now() + 86400e3).toISOString(), ...extra } });
   assert.ok((await post({ title: 'x'.repeat(81) })).status >= 400);
   assert.ok((await post({ reference_text: 'x'.repeat(3001) })).status >= 400);
+});
+
+test('다시 녹음: 아직 안 낸 내 파일은 덮어쓰기, 낸 파일·남의 파일은 못 덮어씀', async () => {
+  const asg = await freshAssignment(ID.classA);
+  const sid = USERS.stuA1.student;
+  const put = (who, path) => api(`/storage/v1/object/recordings/${path}`, { method: 'POST',
+    headers: { ...as(who), 'Content-Type': 'audio/wav', 'x-upsert': 'true' }, raw: wav() });
+  assert.ok((await put('stuA1', `${asg}/${sid}/1.wav`)).status < 300);
+  assert.ok((await put('stuA1', `${asg}/${sid}/1.wav`)).status < 300, '제출 전에는 다시 올리면 덮어씀');
+  assert.ok((await put('stuA2', `${asg}/${sid}/1.wav`)).status >= 400, '다른 학생 폴더는 못 씀');
+  const r = await rpc('stuA1', 'submit_attempt', { p_assignment_id: asg, p_source: 'record', p_duration_sec: 10 });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.ok((await put('stuA1', `${asg}/${sid}/1.wav`)).status >= 400, '제출된 녹음은 덮어쓸 수 없음');
+  assert.ok((await put('stuA1', `${asg}/${sid}/2.wav`)).status < 300, '다음 회차는 올릴 수 있음');
 });
 
 // ── M2 / TC-02 예시 음성 ──

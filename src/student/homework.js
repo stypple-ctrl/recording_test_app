@@ -3,6 +3,7 @@ import t from '../i18n/ko.js';
 import { h, fill } from '../ui.js';
 import { rpc, signedUrl } from '../api.js';
 import { when } from '../format.js';
+import { recordPanel } from './record.js';
 
 const S = t.st;
 
@@ -75,7 +76,6 @@ export async function showHomework(root, hw, back) {
     player,
     h('p', { textContent: S.left(hw.attempts_left, hw.max_attempts) }),
     blocked,
-    // 녹음·제출(ST-05~12)은 다음 단계에서 이 자리에 붙음
-    hw.block_reason ? null : h('p', { className: 'muted', textContent: S.recordSoon }),
+    hw.block_reason ? null : recordPanel(hw, back), // 제출하면 목록으로 (배지가 바뀜)
   );
 }
