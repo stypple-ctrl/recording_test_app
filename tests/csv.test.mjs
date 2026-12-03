@@ -33,3 +33,15 @@ test('숙제 일괄 등록: 정상 줄은 임시저장 숙제로, 틀린 줄은 
   assert.equal(parseDue('2026-02-30'), null, '없는 날짜');
   assert.equal(parseDue('2026. 12. 10 21:00').getDate(), 10);
 });
+
+test('숙제 일괄 등록: 이미 있는 숙제·파일 안 중복은 "이미 있음"으로 막음', async () => {
+  const { checkHomeworkRows, markDuplicates } = await import('../src/teacher/hw-csv.js');
+  const classes = [{ id: 'c1', name: '초3 Apple' }];
+  const now = new Date(2026, 11, 3, 12, 0);
+  const row = { class: '초3 Apple', title: 'Unit 5', text: 'Hi.', due: '2026-12-10 21:00' };
+  const out = checkHomeworkRows([row, { ...row }, { ...row, title: 'Unit 6' }, { ...row, title: 'Unit 7' }], classes,
+    { min_sec: 5, max_sec: 300, max_attempts: 3 }, now);
+  markDuplicates(out, [{ class_id: 'c1', title: 'Unit 7', due_at: new Date(2026, 11, 10, 21, 0).toISOString() }]);
+  assert.deepEqual(out.map((x) => x.errors), [[], ['dup'], [], ['dup']]);
+  assert.equal(out[1].body, null);
+});

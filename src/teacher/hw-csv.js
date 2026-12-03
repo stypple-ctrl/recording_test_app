@@ -52,3 +52,16 @@ export function checkHomeworkRows(rows, classes, defaults, now = new Date()) {
     return { row: i + 2, title, className: r.class ?? '', body, errors }; // 엑셀 1번 줄은 칸 이름
   });
 }
+
+// 같은 반·제목·마감의 숙제가 이미 있거나(existing: [{class_id, title, due_at}]) 파일 안에 두 번 있으면 'dup'
+// → 같은 파일을 두 번 올리거나, 인터넷이 끊겨 저장을 다시 눌러도 숙제가 두 개씩 생기지 않음
+export function markDuplicates(checked, existing) {
+  const key = (x) => `${x.class_id}|${x.title}|${new Date(x.due_at).getTime()}`;
+  const seen = new Set(existing.map(key));
+  for (const x of checked) {
+    if (!x.body) continue;
+    const k = key(x.body);
+    if (seen.has(k)) { x.errors.push('dup'); x.body = null; } else seen.add(k);
+  }
+  return checked;
+}

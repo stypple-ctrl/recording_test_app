@@ -5,12 +5,41 @@ import { db, uploadFile, removeFile, signedUrl, callFunction } from '../api.js';
 import { audioField } from '../audio/field.js';
 import { when, toLocalInput, fromLocalInput } from '../format.js';
 import { readCsvFile, downloadCsv } from '../csv.js';
-import { HW_HEADERS, MAX_ROWS, checkHomeworkRows } from './hw-csv.js';
+import { HW_HEADERS, MAX_ROWS, checkHomeworkRows, markDuplicates } from './hw-csv.js';
 
 const T = t.hw;
 const FILTER_KEY = 'hw_class_filter';
 const COLS = 'id,class_id,title,type,reference_text,prompt_question,due_at,min_sec,max_sec,max_attempts,status,model_audio_path,model_audio_tts';
 const DEFAULTS = { type: 'reading', min_sec: 5, max_sec: 300, max_attempts: 3 };
+const PAGE = 1000; // 서버가 한 번에 주는 최대 줄 수
+
+// 1000줄 넘어도 끝까지 받기 (order 필수: 페이지가 겹치거나 빠지지 않게)
+async function allRows(path) {
+  const out = [];
+  for (let from = 0; ; from += PAGE) {
+    const r = await db(`${path}&limit=${PAGE}&offset=${from}`);
+    if (!r.ok) return r;
+    out.push(...r.data);
+    if (r.data.length < PAGE) return { ok: true, data: out };
+  }
+}
+
+// 원어민 자동 음성: 하나씩 차례로 (애저 무료 등급은 1분에 약 20건). 실패하면 3초 쉬고 한 번 더.
+// → 못 만든 개수. 애저 설정 전이면 조용히 0. 음성이 안 돼도 숙제 저장은 이미 끝난 뒤라 막지 않음.
+async function makeTts(ids, show) {
+  let failed = 0;
+  for (const [i, assignment_id] of ids.entries()) {
+    show?.(T.ttsProgress(i + 1, ids.length));
+    let r = await callFunction('tts-model-audio', { assignment_id });
+    if (r.reason === 'not_configured') return 0;
+    if (!r.ok && r.reason !== 'forbidden') {
+      await new Promise((ok) => { setTimeout(ok, 3000); });
+      r = await callFunction('tts-model-audio', { assignment_id });
+    }
+    if (!r.ok) failed += 1;
+  }
+  return failed;
+}
 
 export async function showAssignments(el) {
   fill(el, h('p', { className: 'muted', textContent: t.loading }));
@@ -27,7 +56,7 @@ export async function showAssignments(el) {
   ]);
   if (!hw.ok || !st.ok) return fill(el, h('p', { className: 'error', textContent: t.err.server_error }));
   const ids = hw.data.map((a) => a.id);
-  const subs = ids.length ? await db(`submissions?select=assignment_id,student_id,status&is_latest=eq.true&assignment_id=in.(${ids})`) : { ok: true, data: [] };
+  const subs = ids.length ? await allRows(`submissions?select=assignment_id,student_id,status&is_latest=eq.true&assignment_id=in.(${ids})&order=id`) : { ok: true, data: [] };
   const stat = (id) => {
     const mine = (subs.data ?? []).filter((s) => s.assignment_id === id);
     return T.stat(mine.length, st.data.length, mine.filter((s) => ['review_ready', 'needs_check'].includes(s.status)).length);
@@ -48,18 +77,22 @@ export async function showAssignments(el) {
   // 이 반의 임시저장 숙제 중 마감이 안 지난 것 → [모두 게시] (일괄 등록 뒤 한 번에 내기)
   const drafts = hw.data.filter((a) => a.status === 'draft' && new Date(a.due_at) > new Date());
   const publishAll = drafts.length ? h('button', { className: 'small-btn', textContent: T.publishAll(drafts.length) }) : null;
+  // 게시 전에 제목을 보여 줌(일부러 게시 취소한 숙제가 섞였는지 확인) + 예시 음성 없는 따라 읽기는 먼저 음성 만들기
   if (publishAll) publishAll.onclick = async () => {
-    if (!confirm(T.publishAllConfirm(drafts.length))) return;
+    if (!confirm(T.publishAllConfirm(drafts.map((a) => a.title)))) return;
     publishAll.disabled = true;
+    const noAudio = drafts.filter((a) => a.type === 'reading' && !a.model_audio_path).map((a) => a.id);
+    const failed = await makeTts(noAudio, (s) => { publishAll.textContent = s; });
     const r = await db(`assignments?id=in.(${drafts.map((a) => a.id)})`, { method: 'PATCH', body: { status: 'published' } });
-    if (!r.ok) { publishAll.disabled = false; return alert(r.error === 'network' ? t.err.network : t.err.server_error); }
+    if (!r.ok) { publishAll.disabled = false; publishAll.textContent = T.publishAll(drafts.length); return alert(r.error === 'network' ? t.err.network : t.err.server_error); }
+    if (failed) alert(T.publishAllTts);
     reload();
   };
   const csvInput = h('input', { type: 'file', accept: '.csv,text/csv', className: 'visually-hidden' });
   csvInput.onchange = async () => {
     const file = csvInput.files[0];
     csvInput.value = '';
-    if (file) previewBulk(el, cls.data, await readCsvFile(file, HW_HEADERS), reload);
+    if (file) await previewBulk(el, cls.data, await readCsvFile(file, HW_HEADERS), reload);
   };
 
   fill(el,
@@ -153,10 +186,12 @@ async function showForm(el, classes, a, onDone, copying = false) {
     savedIds ??= r.data.map((x) => x.id);
     classBoxes.forEach((b) => { b.disabled = true; });
     if (!(await saveModel(savedIds, audio))) return say(msg, false, T.err.model);
-    // 선생님 녹음이 없는 따라 읽기는 원어민 자동 음성 만들기 (서버가 필요 여부 판단). Azure 설정 전이면 조용히 넘어감
-    say(msg, true, T.ttsMaking);
-    const tts = await Promise.all(savedIds.map((assignment_id) => callFunction('tts-model-audio', { assignment_id })));
-    if (tts.some((x) => !x.ok && x.reason !== 'not_configured')) return say(msg, false, T.err.tts);
+    // 따라 읽기는 원어민 자동 음성 (서버가 필요 여부 판단). 자유 말하기로 바꾼 숙제는 남은 자동 음성 정리용으로만 부름.
+    // 음성이 안 돼도 숙제는 이미 저장됐으니 알리고 목록으로 돌아감
+    if (!free || a.model_audio_tts) {
+      say(msg, true, T.ttsMaking);
+      if (await makeTts(savedIds, (s) => say(msg, true, s))) alert(T.err.tts);
+    }
     onDone();
   }
 
@@ -207,7 +242,7 @@ function sampleDue() {
 }
 
 // TC-01 일괄 등록 미리보기: 줄마다 확인 → 틀린 줄이 있으면 저장 버튼 없음. 저장은 한 번에(서버가 한 줄이라도 거절하면 전부 안 됨), 모두 임시저장.
-function previewBulk(el, classes, csv, onDone) {
+async function previewBulk(el, classes, csv, onDone) {
   const B = T.bulk;
   const back = h('button', { className: 'link', textContent: t.back, onclick: onDone });
   if (!csv.keys.includes('class') || !csv.keys.includes('title') || !csv.keys.includes('text') || !csv.keys.includes('due')) {
@@ -216,6 +251,15 @@ function previewBulk(el, classes, csv, onDone) {
   if (!csv.rows.length) return fill(el, h('p', { className: 'error', textContent: B.empty }), back);
   if (csv.rows.length > MAX_ROWS) return fill(el, h('p', { className: 'error', textContent: B.tooMany(MAX_ROWS) }), back);
   const checked = checkHomeworkRows(csv.rows, classes, DEFAULTS);
+  // 이미 있는 숙제와 겹치는지 (같은 반·제목·마감)
+  const rows = checked.filter((x) => x.body);
+  if (rows.length) {
+    fill(el, h('p', { className: 'muted', textContent: t.loading }));
+    const since = new Date(Math.min(...rows.map((x) => new Date(x.body.due_at)))).toISOString();
+    const ex = await allRows(`assignments?select=class_id,title,due_at&class_id=in.(${[...new Set(rows.map((x) => x.body.class_id))]})&due_at=gte.${since}&order=id`);
+    if (!ex.ok) return fill(el, h('p', { className: 'error', textContent: ex.error === 'network' ? t.err.network : t.err.server_error }), back);
+    markDuplicates(checked, ex.data);
+  }
   const bad = checked.filter((x) => x.errors.length);
   const msg = h('p', { className: bad.length ? 'error' : 'muted', role: 'alert', textContent: bad.length ? B.fixFirst(bad.length) : B.draftNote });
   const go = bad.length ? null : h('button', { className: 'primary', textContent: B.save(checked.length) });
@@ -223,12 +267,13 @@ function previewBulk(el, classes, csv, onDone) {
     go.disabled = true;
     say(msg, true, t.loading);
     const r = await db('assignments?select=id,type', { method: 'POST', body: checked.map((x) => x.body), returning: true });
-    if (!r.ok) { go.disabled = false; return say(msg, false, r.error === 'network' ? t.err.network : B.serverRejected); }
-    // 따라 읽기는 원어민 자동 음성 (Azure 설정 전이면 조용히 넘어감)
-    say(msg, true, T.ttsMaking);
-    const reading = r.data.filter((x) => x.type === 'reading');
-    const tts = await Promise.all(reading.map((x) => callFunction('tts-model-audio', { assignment_id: x.id })));
-    if (tts.some((x) => !x.ok && x.reason !== 'not_configured')) alert(B.ttsSome);
+    // 인터넷 끊김: 서버엔 저장됐을 수도 있음 → 다시 확인 화면으로(겹치는 줄은 "이미 있음"으로 걸러짐)
+    if (r.error === 'network') { alert(t.err.network); return previewBulk(el, classes, csv, onDone); }
+    if (!r.ok) { go.disabled = false; return say(msg, false, B.serverRejected); }
+    // 저장 성공 → 다시 눌러도 또 만들지 않게 버튼을 없앰. 따라 읽기는 원어민 자동 음성 (하나씩 차례로)
+    go.remove();
+    const reading = r.data.filter((x) => x.type === 'reading').map((x) => x.id);
+    if (await makeTts(reading, (s) => say(msg, true, s))) alert(B.ttsSome);
     onDone();
   };
   fill(el,

@@ -141,9 +141,12 @@ export default {
     unpublish: '게시 취소(임시저장으로)',
     model: '예시 음성 (없으면 따라 읽기는 원어민 자동 음성)',
     ttsMaking: '원어민 예시 음성을 만드는 중이에요…',
+    ttsProgress: (n, total) => `원어민 예시 음성을 만드는 중이에요… (${n}/${total})`,
     unpublishConfirm: '게시를 취소하면 학생 화면에서 숙제가 사라져요. 취소할까요?',
     publishAll: (n) => `임시저장 ${n}개 모두 게시`,
-    publishAllConfirm: (n) => `이 반의 임시저장 숙제 ${n}개를 모두 게시할까요? 바로 학생에게 보여요.`,
+    publishAllConfirm: (titles) => `이 반의 임시저장 숙제 ${titles.length}개를 모두 게시할까요? 바로 학생에게 보여요.\n\n`
+      + titles.map((x) => `· ${x}`).join('\n'),
+    publishAllTts: '게시했어요. 다만 일부 따라 읽기 숙제는 원어민 예시 음성을 만들지 못했어요. 숙제를 열어 저장하면 다시 만들어요.',
     // TC-01 엑셀(CSV)로 한꺼번에 올리기
     bulk: {
       upload: '엑셀로 한꺼번에 올리기',
@@ -171,6 +174,7 @@ export default {
         pastDue: '마감이 이미 지남',
         length: '길이(초)가 틀림 (최소 0~299, 최대 10~300, 최소 < 최대)',
         attempts: '제출 횟수는 1~10',
+        dup: '같은 반·제목·마감의 숙제가 이미 있거나 파일 안에 두 번 있음',
       },
     },
     err: {

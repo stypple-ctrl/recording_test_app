@@ -615,10 +615,25 @@ test('원어민 자동 음성: 예시 음성 위치에 다른 경로를 적어 �
     assert.ok(r.status >= 400, `"${bad}"는 거부돼야 함: ${r.status}`);
   }
   const ok = await api(`/rest/v1/assignments?id=eq.${asg}`, { method: 'PATCH', headers: as('teacherA'),
-    body: { model_audio_path: `${asg}.wav`, model_audio_tts: true } });
+    body: { model_audio_path: `${asg}.tts.wav`, model_audio_tts: true } });
   assert.ok(ok.status < 300, '자기 숙제 이름은 허용');
   const r = await api('/functions/v1/tts-model-audio', { method: 'POST', headers: as('teacherA'), body: { assignment_id: asg } });
   assert.equal(r.data.skipped, 'no_text');
   const [after] = (await api(`/rest/v1/assignments?select=model_audio_path,model_audio_tts&id=eq.${asg}`, { headers: svc })).data;
   assert.deepEqual(after, { model_audio_path: null, model_audio_tts: false });
+});
+
+test('원어민 자동 음성: 선생님 녹음은 그대로 두고, 문장이 그대로면 다시 만들지 않음', async () => {
+  const asg = await freshAssignment(ID.classA);
+  const set = (body) => api(`/rest/v1/assignments?id=eq.${asg}`, { method: 'PATCH', headers: svc, body });
+  const tts = () => api('/functions/v1/tts-model-audio', { method: 'POST', headers: as('teacherA'), body: { assignment_id: asg } });
+  const row = async () => (await api(`/rest/v1/assignments?select=model_audio_path,model_audio_tts&id=eq.${asg}`, { headers: svc })).data[0];
+  await set({ type: 'reading', reference_text: 'I like books.', model_audio_path: `${asg}.wav`, model_audio_tts: false });
+  assert.equal((await tts()).data.skipped, 'teacher_audio');
+  assert.deepEqual(await row(), { model_audio_path: `${asg}.wav`, model_audio_tts: false }, '선생님 녹음 유지');
+  await set({ model_audio_path: `${asg}.tts.wav`, model_audio_tts: true, model_audio_text: 'I like books.' });
+  assert.equal((await tts()).data.skipped, 'same', '문장 그대로면 애저를 부르지 않음');
+  await set({ reference_text: 'I like cats.' });
+  const r = await tts(); // 문장이 바뀜 → 새로 만들려 함 (애저 키가 없으면 not_configured)
+  assert.ok(r.data.made || r.data.reason === 'not_configured', JSON.stringify(r.data));
 });
