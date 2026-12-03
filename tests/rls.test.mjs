@@ -283,3 +283,49 @@ test('받아쓰기: 선생님은 수정본만 고칠 수 있고 점수는 못 �
   const other = await api(q, { method: 'PATCH', headers: { ...as('teacherB'), Prefer: 'return=representation' }, body: { transcript_edited: 'x' } });
   assert.deepEqual(other.data, [], '다른 반 선생님은 못 고침');
 });
+
+// ── ST-01 학생 로그인 (반 코드 → 이름 고르기 → PIN) ──
+const fn = (body) => api('/functions/v1/student-login', { method: 'POST', headers: anon, body });
+const classCode = async (id) => (await api(`/rest/v1/classes?select=class_code&id=eq.${id}`, { headers: svc })).data[0].class_code;
+
+test('PIN 정하기는 원장만 가능, 4자리 숫자만', async () => {
+  assert.equal((await rpc('admin', 'set_student_pin', { p_student_id: stu(4), p_pin: '1234' })).status, 204);
+  assert.match(JSON.stringify((await rpc('teacherA', 'set_student_pin', { p_student_id: stu(4), p_pin: '1234' })).data), /admin_only/);
+  assert.match(JSON.stringify((await rpc('admin', 'set_student_pin', { p_student_id: stu(4), p_pin: '12a4' })).data), /pin_must_be_4_digits/);
+});
+
+test('반 코드로 이름 목록을 받음, 틀린 코드는 거부, DB 함수 직접 호출은 막힘', async () => {
+  const r = await fn({ action: 'roster', class_code: (await classCode(ID.classA)).toLowerCase() });
+  assert.equal(r.data.ok, true, JSON.stringify(r.data));
+  assert.equal(r.data.students.length, 5);
+  assert.ok(r.data.students.some((s) => s.name === '가짜학생4'));
+  assert.equal((await fn({ action: 'roster', class_code: 'ZZZZZ9' })).data.reason, 'bad_code');
+  const direct = await api('/rest/v1/rpc/class_roster', { method: 'POST', headers: anon, body: { p_class_code: 'X' } });
+  assert.ok(direct.status >= 400, `막혀야 함: ${direct.status}`);
+});
+
+test('맞는 PIN이면 로그인되고, 로그인한 학생은 자기 정보만 봄', async () => {
+  await rpc('admin', 'set_student_pin', { p_student_id: stu(4), p_pin: '1234' });
+  const r = await fn({ action: 'login', class_code: await classCode(ID.classA), student_id: stu(4), pin: '1234' });
+  assert.equal(r.data.ok, true, JSON.stringify(r.data));
+  assert.ok(r.data.session.refresh_token);
+  const me = await api(`/rest/v1/students?select=id,name`, {
+    headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${r.data.session.access_token}` } });
+  assert.deepEqual(me.data, [{ id: stu(4), name: '가짜학생4' }]);
+  const again = await fn({ action: 'login', class_code: await classCode(ID.classA), student_id: stu(4), pin: '1234' });
+  assert.equal(again.data.ok, true, '두 번째 로그인도 됨 (같은 계정 재사용)');
+});
+
+test('PIN 5번 틀리면 10분 잠김 (맞는 PIN도 거부), 다른 반 코드로는 로그인 안 됨', async () => {
+  await rpc('admin', 'set_student_pin', { p_student_id: stu(5), p_pin: '5555' });
+  const code = await classCode(ID.classA);
+  for (let i = 1; i <= 4; i++) {
+    const r = await fn({ action: 'login', class_code: code, student_id: stu(5), pin: '0000' });
+    assert.deepEqual([r.data.reason, r.data.tries_left], ['wrong_pin', 5 - i]);
+  }
+  assert.equal((await fn({ action: 'login', class_code: code, student_id: stu(5), pin: '0000' })).data.reason, 'locked');
+  assert.equal((await fn({ action: 'login', class_code: code, student_id: stu(5), pin: '5555' })).data.reason, 'locked');
+  await rpc('admin', 'set_student_pin', { p_student_id: stu(5), p_pin: '5555' }); // 원장이 풀어 줌
+  const wrongClass = await fn({ action: 'login', class_code: await classCode(ID.classB), student_id: stu(5), pin: '5555' });
+  assert.equal(wrongClass.data.reason, 'not_found');
+});
