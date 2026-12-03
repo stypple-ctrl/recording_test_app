@@ -4,6 +4,7 @@ import { h, fill } from '../ui.js';
 import { db, rpc, signedUrl } from '../api.js';
 import { when } from '../format.js';
 import { recordPanel } from './record.js';
+import { mmss } from '../audio/field.js';
 
 const S = t.st;
 
@@ -70,21 +71,24 @@ export async function showHomework(root, hw, back, done = null) {
 
   // ST-11 내 제출: 회차별 다시 듣기 (최신이 위, "최종" 표시)
   const subs = hw.latest_status
-    ? await db(`submissions?select=attempt_no,audio_path,submitted_at,is_latest&assignment_id=eq.${hw.id}&order=attempt_no.desc`)
+    ? await db(`submissions?select=attempt_no,audio_path,submitted_at,is_latest,duration_sec&assignment_id=eq.${hw.id}&order=attempt_no.desc`)
     : { data: [] };
   const urls = await Promise.all((subs.data ?? []).map((x) => signedUrl('recordings', x.audio_path)));
   const mine = subs.data?.length ? h('section', { className: 'panel' }, h('h2', { textContent: S.mine }),
     ...subs.data.map((x, i) => h('div', { className: 'attempt' },
       h('p', {}, h('strong', { textContent: S.attempt(x.attempt_no) }),
         x.is_latest ? h('span', { className: 'badge', textContent: S.final }) : null,
-        h('span', { className: 'muted', textContent: ` ${when(x.submitted_at)}` })),
+        h('span', { className: 'muted', textContent: ` ${when(x.submitted_at)}` }),
+        x.duration_sec ? h('span', { className: 'muted', textContent: ` · ${mmss(Math.round(x.duration_sec))}` }) : null),
       urls[i] ? h('audio', { controls: true, src: urls[i], preload: 'none' }) : h('p', { className: 'muted', textContent: S.noAudio })))) : null;
 
-  // ST-10 제출 직후 확인
-  const banner = done ? h('div', { className: 'done-banner', role: 'status' },
-    h('strong', { textContent: S.done(when(done.submitted_at)) }),
-    done.is_late ? h('p', { textContent: S.doneLate }) : null,
-    done.status === 'needs_check' ? h('p', { textContent: S.doneCheck }) : null) : null;
+  // ST-10 제출 직후 확인. 잘 낸 숙제는 축하(색종이), 확인이 필요한 녹음은 차분하게
+  const check = done?.status === 'needs_check';
+  const banner = done ? h('div', { className: check ? 'done-banner calm' : 'done-banner', role: 'status' },
+    check ? null : h('strong', { className: 'cheer', textContent: S.cheer }),
+    h(check ? 'strong' : 'p', { textContent: S.done(when(done.submitted_at)) }),
+    h('p', { textContent: check ? S.doneCheck : S.cheerNote }),
+    done.is_late ? h('p', { textContent: S.doneLate }) : null) : null;
   const afterSubmit = async (row) => {
     const r = await rpc('my_homework', {});
     const fresh = (r.ok && r.data.find((x) => x.id === hw.id)) || hw;
@@ -92,6 +96,7 @@ export async function showHomework(root, hw, back, done = null) {
     window.scrollTo(0, 0);
   };
   fill(root,
+    done && !check ? confetti() : null,
     h('button', { className: 'link back', textContent: S.backToList, onclick: back }),
     banner,
     h('h1', { textContent: hw.title }),
@@ -106,4 +111,13 @@ export async function showHomework(root, hw, back, done = null) {
     // ST-12 낼 수 있으면(마감·횟수·승인 확인은 서버가 계산한 block_reason) 녹음 칸, 이미 냈으면 [다시 제출] 뒤에
     hw.block_reason ? null : recordPanel(hw, afterSubmit, { closed: !!hw.latest_status }),
   );
+}
+
+// 제출 축하 색종이: CSS 애니메이션으로 2초 떨어지고 사라짐 (움직임 줄이기 설정이면 CSS가 숨김)
+function confetti() {
+  const colors = ['#f0b429', '#e4572e', '#29a3a3', '#7b61ff', '#1e5e4a'];
+  const box = h('div', { className: 'confetti', ariaHidden: 'true' },
+    ...Array.from({ length: 30 }, (_, i) => h('i', { style: `left:${Math.random() * 100}%;background:${colors[i % colors.length]};animation-delay:${Math.random() * 0.4}s;--r:${Math.random() * 720 - 360}deg` })));
+  setTimeout(() => box.remove(), 2800);
+  return box;
 }

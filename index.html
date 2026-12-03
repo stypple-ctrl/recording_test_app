@@ -43,7 +43,7 @@
     .row.off { opacity: .55; }
     .row .muted { width: 100%; font-size: 14px; }
     .who { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-    .check { width: 22px; height: 22px; }
+    input.check { width: 22px; height: 22px; }
     .code { margin-left: 8px; font-family: ui-monospace, monospace; font-weight: 700; letter-spacing: .1em; color: var(--brand); }
     .badge { margin-left: 6px; font-size: 12px; padding: 2px 8px; border-radius: 99px; background: color-mix(in srgb, var(--fg) 12%, transparent); }
     .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -72,6 +72,13 @@
     .done-banner { padding: 14px; border-radius: 14px; background: var(--brand); color: var(--bg); }
     .done-banner strong { font-size: 20px; }
     .done-banner p { margin: 6px 0 0; }
+    .done-banner .cheer { display: block; font-size: 24px; margin-bottom: 4px; animation: pop .5s ease-out; }
+    .done-banner.calm { background: color-mix(in srgb, var(--fg) 8%, transparent); color: var(--fg); }
+    @keyframes pop { 0% { transform: scale(.6); opacity: 0; } 70% { transform: scale(1.08); opacity: 1; } 100% { transform: scale(1); } }
+    .confetti { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 10; }
+    .confetti i { position: absolute; top: -12px; width: 8px; height: 14px; border-radius: 2px; animation: fall 2.2s ease-in forwards; }
+    @keyframes fall { to { transform: translateY(105vh) rotate(var(--r)); opacity: .3; } }
+    @media (prefers-reduced-motion: reduce) { .confetti { display: none; } .done-banner .cheer { animation: none; } }
     .attempt p { margin: 0 0 4px; }
     .attempt .badge { margin-left: 6px; }
     .hw-card { width: 100%; display: grid; gap: 4px; text-align: left; padding: 14px; border-radius: 14px; font: inherit; color: var(--fg);

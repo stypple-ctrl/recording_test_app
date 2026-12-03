@@ -18,7 +18,8 @@ export function recordPanel(hw, onSubmitted, { closed = false } = {}) {
   const msg = h('p', { className: 'error', role: 'alert' });
   const max = hw.max_sec;
   let key = null; let sid = null; let busy = false;
-  const rule = { silence_rms: 0.01, silent_ratio_max: 0.9 }; // 설정 표(app_settings) 값으로 덮어씀
+  const rule = { silence_rms: 0.01, silent_ratio_max: 0.9, auto_stop_silent_sec: 5, auto_stop_grace_sec: 3 }; // 설정 표(app_settings) 값으로 덮어씀
+  const autoStop = hw.type === 'reading'; // 조용하면 자동 멈춤은 따라 읽기만(자유 말하기는 생각하느라 멈출 수 있음)
 
   const fileInput = h('input', { type: 'file', accept: 'audio/*,.m4a,.mp3,.wav,.webm,.ogg,.aac', className: 'visually-hidden' });
   fileInput.onchange = async () => {
@@ -67,17 +68,29 @@ export function recordPanel(hw, onSubmitted, { closed = false } = {}) {
     let seq = 0; let sec = before; let interrupted = false; let rec = null;
     const time = h('strong', { className: 'timer', textContent: mmss(before) });
     const stop = h('button', { className: 'primary rec-big stop', type: 'button', textContent: R.stop });
+    const hint = h('p', { className: 'muted', textContent: R.recording });
+    // 말소리를 한 번 들은 뒤 조용한 시간이 쌓이면 안내 → 그래도 조용하면 멈춤. 다시 말하면 처음부터 셈
+    let heard = false; let quiet = 0;
+    const onLevel = (rms, dt) => {
+      if (rms >= rule.silence_rms) { heard = true; quiet = 0; hint.textContent = R.recording; hint.className = 'muted'; return; }
+      if (!heard) return;
+      quiet += dt;
+      const left = rule.auto_stop_silent_sec + rule.auto_stop_grace_sec - quiet;
+      if (left <= 0) { stop.disabled = true; rec?.stop(); }
+      else if (quiet >= rule.auto_stop_silent_sec) { hint.textContent = R.autoStopSoon(Math.ceil(left)); hint.className = 'warn'; }
+    };
     try {
       rec = await startRecording({
         maxSec: max - before,
         onTick: (s) => { sec = before + s; time.textContent = mmss(sec); if (!box.isConnected) rec?.stop(); },
         onChunk: (blob, mime) => saving.push(saveChunk(key, part, seq++, mime, blob, sec)),
         onInterrupt: () => { interrupted = true; },
+        onLevel: autoStop ? onLevel : undefined,
       });
     } catch (e) { busy = false; return say(msg, false, audioErrorText(e)); }
     say(msg, true, '');
     fill(box, h('p', { className: 'rec-dot', textContent: A.recording }), time,
-      h('p', { className: 'muted', textContent: R.recording }), stop);
+      hint, stop);
     stop.onclick = () => { stop.disabled = true; rec.stop(); };
     const blob = await rec.finished;
     await Promise.all(saving);

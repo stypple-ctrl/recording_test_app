@@ -175,6 +175,8 @@ erDiagram
 | --- | --- | --- |
 | `silence_rms` | 0.01 | 이보다 작은 음량의 0.05초 구간은 "조용함" |
 | `silent_ratio_max` | 0.9 | 조용한 구간 비율이 이걸 넘으면 "확인 필요" |
+| `auto_stop_silent_sec` | 5 | 따라 읽기 녹음: 말한 뒤 이 초만큼 조용하면 "곧 멈춰요" 안내 |
+| `auto_stop_grace_sec` | 3 | 안내 뒤 이 초 동안도 조용하면 녹음 자동 멈춤 |
 
 제출이 들어올 때 `submissions_auto_check` 트리거가 길이(숙제 `min_sec`)와 조용한 구간 비율을 보고 `needs_check`로 정함 (SY-02).
 
