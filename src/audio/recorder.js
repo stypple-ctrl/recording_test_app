@@ -53,15 +53,18 @@ export async function startRecording({ maxSec = 300, onTick, onChunk, onAutoStop
   const timer = setInterval(() => {
     const sec = (Date.now() - started) / 1000;
     onTick?.(sec);
-    if (meter && rec.state === 'recording') {
-      meter.getFloatTimeDomainData(buf);
-      let sum = 0;
-      for (const x of buf) sum += x * x;
-      const now = Date.now();
-      onLevel(Math.sqrt(sum / buf.length), (now - last) / 1000);
-      last = now;
-    }
-    if (sec >= maxSec && rec.state === 'recording') { rec.stop(); onAutoStop?.(); }
+    if (sec >= maxSec && rec.state === 'recording') { rec.stop(); onAutoStop?.(); return; } // 최대 길이 멈춤이 먼저
+    const now = Date.now();
+    // 소리 장치가 멈춰 있으면(아이폰 등) 0만 나오니 재지 않음. 재다 오류가 나도 녹음·최대 길이 멈춤은 그대로
+    if (meter && rec.state === 'recording' && ctx.state === 'running') {
+      try {
+        meter.getFloatTimeDomainData(buf);
+        let sum = 0;
+        for (const x of buf) sum += x * x;
+        onLevel(Math.sqrt(sum / buf.length), (now - last) / 1000);
+      } catch { meter = null; }
+    } else if (ctx?.state === 'suspended') ctx.resume().catch(() => {});
+    last = now;
   }, 250);
 
   return {

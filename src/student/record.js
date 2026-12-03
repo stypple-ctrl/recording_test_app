@@ -5,7 +5,8 @@ import t from '../i18n/ko.js';
 import { h, fill, say } from '../ui.js';
 import { db, rpc, uploadFile } from '../api.js';
 import { startRecording } from '../audio/recorder.js';
-import { loudness } from '../audio/wav.js';
+import { loudness, encodeWav, RATE } from '../audio/wav.js';
+import { autoStopper } from '../audio/autostop.js';
 import { standardize, audioErrorText, fileSeconds, MAX_FILE, FILE_TYPES, mmss } from '../audio/field.js';
 import { saveChunk, loadDraft, clearDraft, savePending, loadPending, clearPending } from './draft.js';
 
@@ -18,7 +19,7 @@ export function recordPanel(hw, onSubmitted, { closed = false } = {}) {
   const msg = h('p', { className: 'error', role: 'alert' });
   const max = hw.max_sec;
   let key = null; let sid = null; let busy = false;
-  const rule = { silence_rms: 0.01, silent_ratio_max: 0.9, auto_stop_silent_sec: 5, auto_stop_grace_sec: 3 }; // 설정 표(app_settings) 값으로 덮어씀
+  const rule = { silence_rms: 0.01, silent_ratio_max: 0.9, auto_stop_voice_sec: 0.75, auto_stop_silent_sec: 5, auto_stop_grace_sec: 3 }; // 설정 표(app_settings) 값으로 덮어씀
   const autoStop = hw.type === 'reading'; // 조용하면 자동 멈춤은 따라 읽기만(자유 말하기는 생각하느라 멈출 수 있음)
 
   const fileInput = h('input', { type: 'file', accept: 'audio/*,.m4a,.mp3,.wav,.webm,.ogg,.aac', className: 'visually-hidden' });
@@ -69,15 +70,14 @@ export function recordPanel(hw, onSubmitted, { closed = false } = {}) {
     const time = h('strong', { className: 'timer', textContent: mmss(before) });
     const stop = h('button', { className: 'primary rec-big stop', type: 'button', textContent: R.stop });
     const hint = h('p', { className: 'muted', textContent: R.recording });
-    // 말소리를 한 번 들은 뒤 조용한 시간이 쌓이면 안내 → 그래도 조용하면 멈춤. 다시 말하면 처음부터 셈
-    let heard = false; let quiet = 0;
+    // 말소리가 충분히 쌓인 뒤 조용한 시간이 쌓이면 안내 → 그래도 조용하면 멈춤(autostop.js). 다시 말하면 처음부터 셈
+    const judge = autoStopper(rule);
+    let trimSec = 0; // 자동으로 멈췄으면 끝의 조용한 구간을 잘라 냄(말 끝나고 1초만 남김)
     const onLevel = (rms, dt) => {
-      if (rms >= rule.silence_rms) { heard = true; quiet = 0; hint.textContent = R.recording; hint.className = 'muted'; return; }
-      if (!heard) return;
-      quiet += dt;
-      const left = rule.auto_stop_silent_sec + rule.auto_stop_grace_sec - quiet;
-      if (left <= 0) { stop.disabled = true; rec?.stop(); }
-      else if (quiet >= rule.auto_stop_silent_sec) { hint.textContent = R.autoStopSoon(Math.ceil(left)); hint.className = 'warn'; }
+      const s = judge(rms, dt);
+      if (s.state === 'talking' && hint.className !== 'muted') { hint.textContent = R.recording; hint.className = 'muted'; }
+      if (s.state === 'warn') { hint.textContent = R.autoStopSoon(s.left); hint.className = 'warn'; }
+      if (s.state === 'stop' && !stop.disabled) { trimSec = Math.max(0, s.quiet - 1); stop.disabled = true; rec?.stop(); }
     };
     try {
       rec = await startRecording({
@@ -101,7 +101,7 @@ export function recordPanel(hw, onSubmitted, { closed = false } = {}) {
     busy = false;
     if (!box.isConnected) return; // 화면을 떠났으면 기기에 저장된 것만 남김
     if (interrupted) return idle();
-    await convert([...(draft?.parts ?? []), blob], { source: 'record' });
+    await convert([...(draft?.parts ?? []), blob], { source: 'record', trimSec });
   }
 
   async function convert(blobs, meta) {
@@ -110,6 +110,10 @@ export function recordPanel(hw, onSubmitted, { closed = false } = {}) {
     try {
       v = await standardize(...blobs);
     } catch (e) { await idle(); return say(msg, false, audioErrorText(e)); }
+    if (meta.trimSec > 0) { // 자동 멈춤 뒤 조용한 꼬리 잘라 냄 → "소리가 작아요" 오경고·분석 비용 줄임
+      const s = v.samples.subarray(0, Math.max(0, v.samples.length - Math.round(meta.trimSec * RATE)));
+      v = { wav: encodeWav(s), duration: s.length / RATE, samples: s };
+    }
     if (v.duration > max + 1) { await idle(); return say(msg, false, A.tooLong(mmss(max))); }
     say(msg, true, '');
     // ST-08·SY-02 자동 점검: 너무 짧거나(숙제 최소 길이) 조용한 구간이 기준 비율을 넘으면 경고

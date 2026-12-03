@@ -22,3 +22,24 @@ test('음량 점검: 조용한 구간 비율과 평균 음량', () => {
   assert.ok(Math.abs(r.rms - 0.25) < 1e-6); // sqrt(0.25 × 0.25)
   assert.equal(loudness(new Float32Array(0), 0.01).silentRatio, 1);
 });
+
+test('자동 멈춤: 기침 한 번엔 안 켜지고, 말한 뒤 조용하면 안내 → 멈춤, 다시 말하면 처음부터', async () => {
+  const { autoStopper } = await import('../src/audio/autostop.js');
+  const rule = { silence_rms: 0.01, auto_stop_voice_sec: 0.75, auto_stop_silent_sec: 5, auto_stop_grace_sec: 3 };
+  const run = (judge, rms, sec) => { let s; for (let t = 0; t < sec; t += 0.25) s = judge(rms, 0.25); return s; };
+  let j = autoStopper(rule);
+  run(j, 0.1, 0.25); // 기침 한 번(0.25초)
+  assert.equal(run(j, 0, 20).state, 'waiting', '말소리가 충분하지 않으면 계속 기다림');
+  j = autoStopper(rule);
+  run(j, 0.1, 2); // 2초 읽음
+  assert.equal(run(j, 0, 4.75).state, 'quiet');
+  const w = j(0, 0.25);
+  assert.equal(w.state, 'warn'); assert.equal(w.left, 3);
+  run(j, 0.1, 0.25); // 다시 말함 → 처음부터
+  assert.equal(run(j, 0, 4.75).state, 'quiet');
+  const s = run(j, 0, 3.25);
+  assert.equal(s.state, 'stop'); assert.equal(s.quiet, 8);
+  j = autoStopper(rule);
+  run(j, 0.1, 2);
+  assert.equal(j(0, 30).state, 'quiet', '화면이 숨겨졌다 돌아와도 한꺼번에 30초로 세지 않음');
+});
