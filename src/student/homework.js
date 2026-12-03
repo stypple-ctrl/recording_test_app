@@ -1,7 +1,7 @@
-// S2 내 숙제(ST-02), S3 숙제 보기(ST-03)와 예시 듣기(ST-04)
+// S2 내 숙제(ST-02), S3 숙제 보기(ST-03)와 예시 듣기(ST-04), S4 제출 완료·내 제출·다시 제출(ST-10~12)
 import t from '../i18n/ko.js';
 import { h, fill } from '../ui.js';
-import { rpc, signedUrl } from '../api.js';
+import { db, rpc, signedUrl } from '../api.js';
 import { when } from '../format.js';
 import { recordPanel } from './record.js';
 
@@ -51,7 +51,8 @@ export async function showHomeworkList(root, session, onLogout) {
     })));
 }
 
-export async function showHomework(root, hw, back) {
+// done: 방금 낸 제출(있으면 맨 위에 "제출 완료 · 시각")
+export async function showHomework(root, hw, back, done = null) {
   const [, label] = badge(hw);
   const free = hw.type === 'free_talk';
   const model = hw.model_audio_path ? await signedUrl('model-audio', hw.model_audio_path) : null;
@@ -66,16 +67,43 @@ export async function showHomework(root, hw, back) {
     player = h('section', { className: 'panel' }, h('h2', { textContent: S.model }), audio, speed);
   }
   const blocked = hw.block_reason ? h('p', { className: 'error', textContent: S.block[hw.block_reason] }) : null;
+
+  // ST-11 내 제출: 회차별 다시 듣기 (최신이 위, "최종" 표시)
+  const subs = hw.latest_status
+    ? await db(`submissions?select=attempt_no,audio_path,submitted_at,is_latest&assignment_id=eq.${hw.id}&order=attempt_no.desc`)
+    : { data: [] };
+  const urls = await Promise.all((subs.data ?? []).map((x) => signedUrl('recordings', x.audio_path)));
+  const mine = subs.data?.length ? h('section', { className: 'panel' }, h('h2', { textContent: S.mine }),
+    ...subs.data.map((x, i) => h('div', { className: 'attempt' },
+      h('p', {}, h('strong', { textContent: S.attempt(x.attempt_no) }),
+        x.is_latest ? h('span', { className: 'badge', textContent: S.final }) : null,
+        h('span', { className: 'muted', textContent: ` ${when(x.submitted_at)}` })),
+      urls[i] ? h('audio', { controls: true, src: urls[i], preload: 'none' }) : h('p', { className: 'muted', textContent: S.noAudio })))) : null;
+
+  // ST-10 제출 직후 확인
+  const banner = done ? h('div', { className: 'done-banner', role: 'status' },
+    h('strong', { textContent: S.done(when(done.submitted_at)) }),
+    done.is_late ? h('p', { textContent: S.doneLate }) : null,
+    done.status === 'needs_check' ? h('p', { textContent: S.doneCheck }) : null) : null;
+  const afterSubmit = async (row) => {
+    const r = await rpc('my_homework', {});
+    const fresh = (r.ok && r.data.find((x) => x.id === hw.id)) || hw;
+    await showHomework(root, fresh, back, row);
+    window.scrollTo(0, 0);
+  };
   fill(root,
     h('button', { className: 'link back', textContent: S.backToList, onclick: back }),
+    banner,
     h('h1', { textContent: hw.title }),
     h('p', { className: 'muted', textContent: `${t.hw.types[hw.type]} · ${label} · ${t.hw.due} ${when(hw.due_at)}` }),
     h('section', { className: 'panel script' },
       h('h2', { textContent: free ? S.answerThis : S.readThis }),
       h('p', { className: 'script-text', textContent: free ? hw.prompt_question : hw.reference_text })),
     player,
+    mine,
     h('p', { textContent: S.left(hw.attempts_left, hw.max_attempts) }),
     blocked,
-    hw.block_reason ? null : recordPanel(hw, back), // 제출하면 목록으로 (배지가 바뀜)
+    // ST-12 낼 수 있으면(마감·횟수·승인 확인은 서버가 계산한 block_reason) 녹음 칸, 이미 냈으면 [다시 제출] 뒤에
+    hw.block_reason ? null : recordPanel(hw, afterSubmit, { closed: !!hw.latest_status }),
   );
 }

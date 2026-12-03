@@ -12,7 +12,8 @@ import { saveChunk, loadDraft, clearDraft, savePending, loadPending, clearPendin
 const R = t.st.rec;
 const A = t.audio;
 
-export function recordPanel(hw, onSubmitted) {
+// closed: 이미 낸 숙제면 [다시 제출] 버튼만 보이다가 누르면 열림. 보내지 못한·이어 할 녹음이 있으면 바로 열림(ST-12)
+export function recordPanel(hw, onSubmitted, { closed = false } = {}) {
   const box = h('section', { className: 'panel rec-panel' }, h('p', { className: 'muted', textContent: t.loading }));
   const msg = h('p', { className: 'error', role: 'alert' });
   const max = hw.max_sec;
@@ -138,7 +139,7 @@ export function recordPanel(hw, onSubmitted) {
       await clearPending(key);
       await clearDraft(key);
       URL.revokeObjectURL(url);
-      onSubmitted();
+      onSubmitted(r.data);
     };
     fill(box, h('h2', { textContent: R.preview(mmss(v.duration)) }),
       meta.filename ? h('p', { className: 'muted', textContent: R.fromFile(meta.filename) }) : null,
@@ -149,11 +150,14 @@ export function recordPanel(hw, onSubmitted) {
   }
 
   // 내 학생 번호(저장 경로에 씀). 학생 표 읽기 규칙상 내 줄만 보임
-  Promise.all([db('students?select=id'), db('app_settings?select=key,value')]).then(([r, set]) => {
+  Promise.all([db('students?select=id'), db('app_settings?select=key,value')]).then(async ([r, set]) => {
     sid = r.ok ? r.data[0]?.id : null;
     if (!sid) return fill(box, h('p', { className: 'error', textContent: r.error === 'network' ? t.err.network : t.err.server_error }));
     if (set.ok) set.data.forEach((x) => { rule[x.key] = Number(x.value); });
     key = `${sid}:${hw.id}`;
+    if (closed && !(await loadPending(key)) && !(await loadDraft(key))) {
+      return fill(box, h('button', { className: 'primary', type: 'button', textContent: R.resubmit, onclick: idle }));
+    }
     idle();
   });
   return h('div', { className: 'rec-wrap' }, box, msg);

@@ -80,7 +80,7 @@ export default {
       quiet: '소리가 거의 안 들려요. 휴대폰에 조금 더 가까이 대고 다시 해 볼까요?',
       warnNote: '그래도 낼 수 있지만, 선생님이 한 번 더 확인해요.',
       submitAnyway: '그래도 제출하기',
-      submitted: '제출했어요!',
+      resubmit: '다시 제출',
       err: {
         upload: '녹음을 보내지 못했어요. 인터넷을 확인하고 다시 눌러 주세요. 녹음은 이 휴대폰에 그대로 있어요.',
         no_attempts_left: '제출 횟수를 모두 썼어요.',
@@ -89,6 +89,13 @@ export default {
         already_approved: '선생님이 이미 확인했어요. 다시 내려면 선생님께 말씀해 주세요.',
       },
     },
+    done: (at) => `✓ 제출 완료 · ${at}`,
+    doneLate: '마감이 지나서 지각 제출로 표시돼요.',
+    doneCheck: '선생님이 한 번 더 확인해요.',
+    mine: '내 제출',
+    attempt: (n) => `${n}회차`,
+    final: '최종',
+    noAudio: '녹음을 불러오지 못했어요.',
     block: {
       consent_required: '동의 필요: 부모님 녹음 동의서가 아직 확인되지 않았어요. 선생님께 말씀해 주세요.',
       deadline_passed: '제출 기간이 끝났어요.',
