@@ -1,12 +1,13 @@
 // S3 숙제 하기 — 바로 녹음(ST-05), 파일 올리기(ST-06), 미리 듣기와 [다시 녹음]/[제출하기](ST-07)
 // 녹음은 1초마다 기기에 저장(draft.js) → 전화·새로고침으로 끊겨도 이어서 녹음. 제출에 성공하면 지움.
-// 업로드 진행률·자동 점검 경고(ST-08·09)와 제출 확인 화면(ST-10)은 다음 단위에서 이 흐름에 붙음.
+// 제출 전 자동 점검 경고(ST-08), 보내는 중 %·[다시 시도]·보낼 때까지 기기 보관(ST-09), 음량 계산(SY-02).
 import t from '../i18n/ko.js';
 import { h, fill, say } from '../ui.js';
 import { db, rpc, uploadFile } from '../api.js';
 import { startRecording } from '../audio/recorder.js';
+import { loudness } from '../audio/wav.js';
 import { standardize, audioErrorText, fileSeconds, MAX_FILE, FILE_TYPES, mmss } from '../audio/field.js';
-import { saveChunk, loadDraft, clearDraft } from './draft.js';
+import { saveChunk, loadDraft, clearDraft, savePending, loadPending, clearPending } from './draft.js';
 
 const R = t.st.rec;
 const A = t.audio;
@@ -16,6 +17,7 @@ export function recordPanel(hw, onSubmitted) {
   const msg = h('p', { className: 'error', role: 'alert' });
   const max = hw.max_sec;
   let key = null; let sid = null; let busy = false;
+  const rule = { silence_rms: 0.01, silent_ratio_max: 0.9 }; // 설정 표(app_settings) 값으로 덮어씀
 
   const fileInput = h('input', { type: 'file', accept: 'audio/*,.m4a,.mp3,.wav,.webm,.ogg,.aac', className: 'visually-hidden' });
   fileInput.onchange = async () => {
@@ -32,6 +34,11 @@ export function recordPanel(hw, onSubmitted) {
   // 처음 화면: 저장된 녹음이 있으면 [이어서 녹음] / [여기까지 듣기] / [처음부터 다시]
   async function idle() {
     say(msg, true, '');
+    const pending = await loadPending(key); // 보내다 실패한 녹음이 먼저
+    if (pending) {
+      preview(pending, pending, null);
+      return say(msg, false, R.pending);
+    }
     const draft = await loadDraft(key);
     if (!draft) {
       return fill(box, h('h2', { textContent: R.title }), h('p', { className: 'muted', textContent: R.limit(mmss(max)) }),
@@ -87,33 +94,48 @@ export function recordPanel(hw, onSubmitted) {
     } catch (e) { await idle(); return say(msg, false, audioErrorText(e)); }
     if (v.duration > max + 1) { await idle(); return say(msg, false, A.tooLong(mmss(max))); }
     say(msg, true, '');
-    preview(v, meta);
+    // ST-08·SY-02 자동 점검: 너무 짧거나(숙제 최소 길이) 조용한 구간이 기준 비율을 넘으면 경고
+    const { rms, silentRatio } = loudness(v.samples, rule.silence_rms);
+    const warn = [v.duration < hw.min_sec ? R.short(hw.min_sec) : null,
+      silentRatio > rule.silent_ratio_max ? R.quiet : null].filter(Boolean);
+    preview({ wav: v.wav, duration: v.duration, rms, silentRatio }, meta, warn);
   }
 
-  function preview(v, meta) {
+  // 미리 듣기. warn: 점검 경고 목록(있으면 [다시 녹음]을 앞에), null이면 보내다 실패한 녹음
+  function preview(v, meta, warn) {
     const url = URL.createObjectURL(v.wav);
-    const send = h('button', { className: 'primary', type: 'button', textContent: R.submit });
-    const again = h('button', { className: 'small-btn', type: 'button', textContent: R.again });
+    const send = h('button', { className: warn?.length ? 'small-btn' : 'primary', type: 'button',
+      textContent: warn === null ? R.retry : warn.length ? R.submitAnyway : R.submit });
+    const again = h('button', { className: warn?.length ? 'primary' : 'small-btn', type: 'button', textContent: R.again });
     const lock = (on) => { send.disabled = on; again.disabled = on; };
     again.onclick = async () => {
       URL.revokeObjectURL(url);
+      await clearPending(key);
       if (meta.source === 'record') await clearDraft(key);
       idle();
     };
     send.onclick = async () => {
       lock(true);
-      say(msg, true, R.submitting);
+      const info = { source: meta.source, filename: meta.filename ?? null, duration: v.duration, rms: v.rms, silentRatio: v.silentRatio };
+      await savePending(key, v.wav, info); // 보내기 성공 전까지 기기에 보관(새로고침해도 남음)
+      say(msg, true, '');
+      send.textContent = R.progress(0);
       // 같은 회차 번호에 다시 올리면 덮어씀(아직 제출 안 된 파일만, 서버 규칙)
       const path = `${hw.id}/${sid}/${hw.attempts_used + 1}.wav`;
-      const up = await uploadFile('recordings', path, v.wav, { upsert: true });
-      if (!up.ok) { lock(false); return say(msg, false, R.err.upload); }
-      const r = await rpc('submit_attempt', { p_assignment_id: hw.id, p_source: meta.source,
-        p_original_filename: meta.filename ?? null, p_duration_sec: Math.round(v.duration * 10) / 10 });
+      const up = await uploadFile('recordings', path, v.wav, { upsert: true,
+        onProgress: (p) => { send.textContent = R.progress(Math.min(99, Math.round(p * 100))); } });
+      const fail = (text) => { lock(false); send.textContent = R.retry; say(msg, false, text); };
+      if (!up.ok) return fail(R.err.upload);
+      const r = await rpc('submit_attempt', { p_assignment_id: hw.id, p_source: info.source,
+        p_original_filename: info.filename, p_duration_sec: Math.round(info.duration * 10) / 10,
+        p_rms_avg: Math.round(info.rms * 1e4) / 1e4, p_silent_ratio: Math.round(info.silentRatio * 1e3) / 1e3 });
       if (!r.ok) {
-        lock(false);
         const code = Object.keys(R.err).find((k) => r.error?.includes(k));
-        return say(msg, false, code ? R.err[code] : r.error === 'network' ? R.err.upload : t.err.server_error);
+        if (code) await clearPending(key); // 다시 보내도 안 되는 이유(기간 끝 등)면 보관하지 않음
+        return fail(code ? R.err[code] : r.error === 'network' ? R.err.upload : t.err.server_error);
       }
+      send.textContent = '100%';
+      await clearPending(key);
       await clearDraft(key);
       URL.revokeObjectURL(url);
       onSubmitted();
@@ -121,13 +143,16 @@ export function recordPanel(hw, onSubmitted) {
     fill(box, h('h2', { textContent: R.preview(mmss(v.duration)) }),
       meta.filename ? h('p', { className: 'muted', textContent: R.fromFile(meta.filename) }) : null,
       h('audio', { controls: true, src: url, preload: 'metadata' }),
-      h('div', { className: 'actions' }, send, again));
+      warn?.length ? h('div', { className: 'warn', role: 'status' },
+        ...warn.map((w) => h('p', { textContent: w })), h('p', { className: 'muted', textContent: R.warnNote })) : null,
+      h('div', { className: 'actions' }, ...(warn?.length ? [again, send] : [send, again])));
   }
 
   // 내 학생 번호(저장 경로에 씀). 학생 표 읽기 규칙상 내 줄만 보임
-  db('students?select=id').then((r) => {
+  Promise.all([db('students?select=id'), db('app_settings?select=key,value')]).then(([r, set]) => {
     sid = r.ok ? r.data[0]?.id : null;
     if (!sid) return fill(box, h('p', { className: 'error', textContent: r.error === 'network' ? t.err.network : t.err.server_error }));
+    if (set.ok) set.data.forEach((x) => { rule[x.key] = Number(x.value); });
     key = `${sid}:${hw.id}`;
     idle();
   });

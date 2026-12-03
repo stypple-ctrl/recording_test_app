@@ -55,3 +55,15 @@ export async function loadDraft(key) {
 }
 
 export const clearDraft = (key) => run('readwrite', (s) => s.delete(range(key)));
+
+// ST-09 보내는 중인 녹음: 제출 버튼을 누른 순간 WAV를 저장 → 실패·새로고침해도 [다시 보내기]. 성공하면 지움.
+const pendingKey = (key) => `pending:${key}`;
+export async function savePending(key, wav, info) {
+  const buf = await wav.arrayBuffer();
+  return run('readwrite', (s) => s.put({ buf, info }, pendingKey(key)));
+}
+export async function loadPending(key) {
+  const row = await run('readonly', (s) => s.get(pendingKey(key)));
+  return row ? { wav: new Blob([row.buf], { type: 'audio/wav' }), ...row.info } : null;
+}
+export const clearPending = (key) => run('readwrite', (s) => s.delete(pendingKey(key)));

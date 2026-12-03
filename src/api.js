@@ -54,6 +54,8 @@ export async function uploadFile(bucket, path, blob, { onProgress, upsert = fals
     xhr.setRequestHeader('Authorization', `Bearer ${s.access_token}`);
     xhr.setRequestHeader('Content-Type', blob.type || 'audio/wav');
     if (upsert) xhr.setRequestHeader('x-upsert', 'true');
+    xhr.timeout = 120000; // 2분 안에 안 끝나면 실패로 보고 [다시 시도]
+    xhr.ontimeout = () => done({ ok: false, error: 'network' });
     xhr.upload.onprogress = (e) => e.lengthComputable && onProgress?.(e.loaded / e.total);
     xhr.onload = () => done(xhr.status < 300 ? { ok: true } : { ok: false, error: String(xhr.status) });
     xhr.onerror = () => done({ ok: false, error: 'network' });

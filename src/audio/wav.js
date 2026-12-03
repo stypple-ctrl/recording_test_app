@@ -45,3 +45,21 @@ export async function toWav16k(...blobs) {
   for (const p of parts) { samples.set(p, at); at += p.length; }
   return { wav: encodeWav(samples), duration: samples.length / RATE, samples };
 }
+
+// SY-02 음량 점검: 전체 평균 음량(RMS)과 "조용한" 0.05초 구간의 비율. 기준값은 app_settings 표에서 받음
+export function loudness(samples, silenceRms, rate = RATE) {
+  const win = Math.round(rate * 0.05);
+  let total = 0; let quiet = 0; let windows = 0;
+  for (let i = 0; i < samples.length; i += win) {
+    const end = Math.min(i + win, samples.length);
+    let sum = 0;
+    for (let j = i; j < end; j++) sum += samples[j] * samples[j];
+    total += sum;
+    windows++;
+    if (Math.sqrt(sum / (end - i)) < silenceRms) quiet++;
+  }
+  return {
+    rms: samples.length ? Math.sqrt(total / samples.length) : 0,
+    silentRatio: windows ? quiet / windows : 1,
+  };
+}

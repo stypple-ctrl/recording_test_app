@@ -111,9 +111,9 @@ before(async () => {
   r = await upsert('students', students);
   assert.ok(r.status < 300, JSON.stringify(r.data));
   r = await upsert('assignments', [
-    { id: ID.asgA, class_id: ID.classA, title: 'Unit 2 따라 읽기', type: 'reading', status: 'published', due_at: new Date(Date.now() + 7 * day) },
-    { id: ID.asgADraft, class_id: ID.classA, title: 'Unit 4 따라 읽기', type: 'reading', status: 'draft', due_at: new Date(Date.now() + 7 * day) },
-    { id: ID.asgB, class_id: ID.classB, title: 'Unit 2 따라 읽기', type: 'reading', status: 'published', due_at: new Date(Date.now() + 7 * day) },
+    { id: ID.asgA, class_id: ID.classA, title: 'Unit 2 따라 읽기', type: 'reading', status: 'published', reference_text: 'I have a red bag. My bag is big.', due_at: new Date(Date.now() + 7 * day) },
+    { id: ID.asgADraft, class_id: ID.classA, title: 'Unit 4 따라 읽기', type: 'reading', reference_text: 'We go to the park on Sunday.', status: 'draft', due_at: new Date(Date.now() + 7 * day) },
+    { id: ID.asgB, class_id: ID.classB, title: 'Unit 2 따라 읽기', type: 'reading', reference_text: 'I have a red bag. My bag is big.', status: 'published', due_at: new Date(Date.now() + 7 * day) },
   ]);
   assert.ok(r.status < 300, JSON.stringify(r.data));
 });
@@ -537,6 +537,24 @@ test('다시 녹음: 아직 안 낸 내 파일은 덮어쓰기, 낸 파일·남�
   assert.equal(r.status, 200, JSON.stringify(r.data));
   assert.ok((await put('stuA1', `${asg}/${sid}/1.wav`)).status >= 400, '제출된 녹음은 덮어쓸 수 없음');
   assert.ok((await put('stuA1', `${asg}/${sid}/2.wav`)).status < 300, '다음 회차는 올릴 수 있음');
+});
+
+test('자동 점검: 짧거나 소리가 거의 없으면 "확인 필요", 기준값은 설정 표(읽기만 가능)', async () => {
+  const sid = USERS.stuA1.student;
+  const send = async (dur, ratio) => {
+    const asg = await freshAssignment(ID.classA); // 최소 길이 기본 5초
+    await upload('stuA1', `${asg}/${sid}/1.wav`);
+    const r = await rpc('stuA1', 'submit_attempt', { p_assignment_id: asg, p_source: 'record', p_duration_sec: dur, p_silent_ratio: ratio });
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    return r.data.status;
+  };
+  assert.equal(await send(10, 0.3), 'uploaded');
+  assert.equal(await send(3, 0.3), 'needs_check', '최소 길이보다 짧음');
+  assert.equal(await send(10, 0.95), 'needs_check', '조용한 구간이 90% 넘음');
+  const set = await rows('stuA1', 'app_settings?select=key,value');
+  assert.ok(set.data.some((x) => x.key === 'silence_rms'), '학생도 기준값을 읽을 수 있음(경고 표시용)');
+  const w = await api('/rest/v1/app_settings?key=eq.silence_rms', { method: 'PATCH', headers: { ...as('teacherA'), Prefer: 'return=representation' }, body: { value: 1 } });
+  assert.deepEqual(w.data, [], '선생님은 기준값을 못 바꿈');
 });
 
 // ── M2 / TC-02 예시 음성 ──
