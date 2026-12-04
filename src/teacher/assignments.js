@@ -10,7 +10,7 @@ import { HW_HEADERS, MAX_ROWS, checkHomeworkRows, markDuplicates } from './hw-cs
 const T = t.hw;
 const FILTER_KEY = 'hw_class_filter';
 const COLS = 'id,class_id,title,type,reference_text,prompt_question,due_at,min_sec,max_sec,max_attempts,status,model_audio_path,model_audio_tts';
-const DEFAULTS = { type: 'reading', min_sec: 5, max_sec: 300, max_attempts: 3 };
+const DEFAULTS = { type: 'reading', min_sec: 2, max_sec: 300, max_attempts: 3 };
 const PAGE = 1000; // 서버가 한 번에 주는 최대 줄 수
 
 // 1000줄 넘어도 끝까지 받기 (order 필수: 페이지가 겹치거나 빠지지 않게)
