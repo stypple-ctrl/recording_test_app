@@ -2,6 +2,7 @@
 import t from '../i18n/ko.js';
 import { teacherLogin, requestReset, setNewPassword } from '../auth.js';
 import { h, screen } from '../ui.js';
+import { privacyLink } from '../privacy.js';
 
 const field = (props) => h('input', { className: 'text-input', required: true, ...props });
 const errText = (reason) => t.err[reason] ?? t.err.server_error;
@@ -33,6 +34,7 @@ export function showTeacherLogin(root, onDone, onStudent, message) {
     form,
     h('button', { className: 'link', textContent: t.forgotPassword, onclick: () => showReset(root, onDone, onStudent, email.value) }),
     h('button', { className: 'link small', textContent: t.studentEntry, onclick: onStudent }),
+    privacyLink(),
   );
   email.focus();
 }

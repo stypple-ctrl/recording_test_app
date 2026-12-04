@@ -2,6 +2,7 @@
 import t from '../i18n/ko.js';
 import { studentLogin, setSession } from '../auth.js';
 import { h } from '../ui.js';
+import { privacyLink } from '../privacy.js';
 
 const CODE_KEY = 'class_code';
 const remember = (code) => { try { localStorage.setItem(CODE_KEY, code); } catch { /* 무시 */ } };
@@ -38,6 +39,7 @@ export function showStudentLogin(root, onDone, onTeacher) {
       message ? h('p', { className: 'error', role: 'alert', textContent: message }) : null,
       form,
       h('button', { className: 'link small', textContent: t.teacherEntry, onclick: onTeacher }),
+      privacyLink(),
     );
     input.focus();
   }
