@@ -702,3 +702,54 @@ test('다시 분석: 그 반 선생님·원장만, 승인된 제출은 거부', 
   r = await rpc('admin', 'reanalyze_submission', { p_submission: subId });
   assert.ok(r.status >= 400 && JSON.stringify(r.data).includes('already_approved'), JSON.stringify(r.data));
 });
+
+// ── M4 / TC-05·06 검토·승인 ──
+// 분석이 끝난 뒤(가짜 무음 파일이라 "확인 필요") 상태와 AI 초안을 시험용으로 정해 둠
+async function reviewable(who, { status = 'review_ready', draft = { praise: 'AI 칭찬', improvements: ['AI 고칠 점'], practice_words: ['bag'], teacher_note: '선생님 메모' } } = {}) {
+  const asg = await freshAssignment(ID.classA);
+  const subId = (await submit(who, asg, 1)).data.id;
+  await settled(subId);
+  await setJob(subId, { state: 'done' });
+  await api(`/rest/v1/submissions?id=eq.${subId}`, { method: 'PATCH', headers: svc, body: { status } });
+  assert.ok((await upsert('feedbacks', [{ submission_id: subId, ai_draft: { ...draft, stars: 2 }, stars: 2, status: 'draft', final: null }], 'submission_id')).status < 300);
+  return subId;
+}
+const subStatus = async (id) => (await api(`/rest/v1/submissions?id=eq.${id}&select=status`, { headers: svc })).data[0].status;
+
+test('승인: 그 반 선생님만, 승인하면 학생에게 고친 최종본과 별점이 보임', async () => {
+  const subId = await reviewable('stuA1');
+  const final = { praise: '선생님이 고친 칭찬', improvements: ['천천히 읽어 봐요'], practice_words: ['bag'], teacher_note: '메모' };
+  assert.ok((await rpc('teacherB', 'approve_feedback', { p_submission: subId, p_final: final, p_stars: 3 })).status >= 400, '다른 반 선생님 거부');
+  assert.ok((await rpc('stuA1', 'approve_feedback', { p_submission: subId, p_final: final, p_stars: 3 })).status >= 400, '학생 거부');
+  assert.ok(!(await rpc('stuA1', 'student_feedbacks', {})).data.some((f) => f.submission_id === subId), '승인 전엔 안 보임');
+  assert.match(JSON.stringify((await rpc('teacherA', 'approve_feedback', { p_submission: subId, p_final: { praise: ' ' }, p_stars: 3 })).data), /praise_required/);
+  const r = await rpc('teacherA', 'approve_feedback', { p_submission: subId, p_final: final, p_stars: 3 });
+  assert.ok(r.status < 300, JSON.stringify(r.data));
+  assert.equal(await subStatus(subId), 'approved');
+  const f = (await rpc('stuA1', 'student_feedbacks', {})).data.find((x) => x.submission_id === subId);
+  assert.equal(f.final.praise, '선생님이 고친 칭찬');
+  assert.equal(f.stars, 3);
+  assert.equal(f.final.teacher_note, undefined, '선생님 메모는 학생에게 안 감');
+  const fb = (await api(`/rest/v1/feedbacks?submission_id=eq.${subId}&select=edited,approved_by`, { headers: svc })).data[0];
+  assert.deepEqual(fb, { edited: true, approved_by: prof.teacherA });
+});
+
+test('일괄 승인: "검토 대기"만 AI 초안 그대로 승인, "확인 필요"·다른 반은 건너뜀', async () => {
+  const ok = await reviewable('stuA1');
+  const check = await reviewable('stuA1', { status: 'needs_check' });
+  assert.equal((await rpc('teacherB', 'approve_many', { p_submissions: [ok, check] })).data, 0, '다른 반 선생님은 0건');
+  const r = await rpc('teacherA', 'approve_many', { p_submissions: [ok, check] });
+  assert.equal(r.data, 1, JSON.stringify(r.data));
+  assert.equal(await subStatus(ok), 'approved');
+  assert.equal(await subStatus(check), 'needs_check');
+  const f = (await rpc('stuA1', 'student_feedbacks', {})).data.find((x) => x.submission_id === ok);
+  assert.equal(f.final.praise, 'AI 칭찬');
+  assert.equal(f.final.teacher_note, undefined);
+});
+
+test('검토 중 표시: 다른 선생님이 2분 안에 보고 있으면 이름이 보임', async () => {
+  const subId = await reviewable('stuA1');
+  assert.equal((await rpc('teacherA', 'review_ping', { p_submission: subId })).data, null);
+  assert.equal((await rpc('admin', 'review_ping', { p_submission: subId })).data, USERS.teacherA.name);
+  assert.ok((await rpc('teacherB', 'review_ping', { p_submission: subId })).status >= 400, '다른 반 선생님 거부');
+});

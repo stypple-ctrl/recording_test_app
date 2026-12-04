@@ -1,4 +1,4 @@
-// 선생님·원장 첫 화면. 선생님은 숙제 탭만, 원장은 숙제 + 관리 탭(반 / 학생 / 선생님 / 동의)
+// 선생님·원장 첫 화면. 선생님은 숙제·제출 현황 탭, 원장은 숙제 + 관리 탭(반 / 학생 / 선생님 / 동의)
 import t from '../i18n/ko.js';
 import { h, fill } from '../ui.js';
 import { showClasses } from './classes.js';
@@ -6,16 +6,17 @@ import { showStudents } from './students.js';
 import { showTeachers } from './teachers.js';
 import { showConsent } from './consent.js';
 import { showAssignments } from '../teacher/assignments.js';
+import { showBoard } from '../teacher/board.js';
 
 const TAB_KEY = 'admin_tab';
 const ALL = {
-  homework: [t.hw.tab, showAssignments],
+  homework: [t.hw.tab, showAssignments], board: [t.bd.tab, showBoard],
   classes: [t.admin.tabClasses, showClasses], students: [t.admin.tabStudents, showStudents],
   teachers: [t.admin.tabTeachers, showTeachers], consent: [t.admin.tabConsent, showConsent],
 };
 
 export function showStaffHome(root, session, onLogout) {
-  const TABS = session.role === 'admin' ? ALL : { homework: ALL.homework };
+  const TABS = session.role === 'admin' ? ALL : { homework: ALL.homework, board: ALL.board };
   root.classList.add('wide');
   const body = h('div', { className: 'admin-body' });
   const buttons = Object.entries(TABS).map(([key, [label]]) =>

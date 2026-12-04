@@ -73,3 +73,21 @@ test('약한 단어, 비용', () => {
     [{ word: 'c', score: 20 }, { word: 'b', score: 40 }]);
   assert.equal(costUsd({ inTok: 1000, outTok: 200, audioSec: 60 }, S), 0.0002);
 });
+
+// ── M4 / TC-05 색깔 막대 ──
+import { wavLevels, barSegments, spotChecks } from '../src/teacher/bar.js';
+import { writeWav as wavBytes } from '../supabase/functions/analyze-submission/logic.js';
+
+test('색깔 막대: 알아들은 말 / 못 알아들은 소리 / 무음, 무작위 확인 3곳', () => {
+  const s = new Int16Array(16000 * 3); // 3초: 0~1초 말, 1~2초 소리(못 알아들음), 2~3초 무음
+  s.fill(8000, 0, 32000);
+  const b = wavBytes(s);
+  const lv = wavLevels(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
+  assert.equal(lv.length, 30);
+  const segs = barSegments(lv, [{ offset: 0, duration: 1e7 }]);
+  assert.deepEqual(segs.map((x) => [x.kind, x.start, x.end]), [['speech', 0, 1], ['unknown', 1, 2], ['silence', 2, 3]]);
+  const spots = spotChecks(60, () => 0.5);
+  assert.equal(spots.length, 3);
+  assert.ok(spots.every((x, i) => x >= i * 20 && x + 10 <= (i + 1) * 20 + 0.01));
+  assert.deepEqual(spotChecks(8), [0]);
+});

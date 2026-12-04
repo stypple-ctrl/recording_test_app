@@ -1,4 +1,4 @@
-// S2 내 숙제(ST-02), S3 숙제 보기(ST-03)와 예시 듣기(ST-04), S4 제출 완료·내 제출·다시 제출(ST-10~12)
+// S2 내 숙제(ST-02), S3 숙제 보기(ST-03)와 예시 듣기(ST-04), S4 제출 완료·내 제출·다시 제출(ST-10~12), S5 피드백(ST-13)
 import t from '../i18n/ko.js';
 import { h, fill } from '../ui.js';
 import { db, rpc, signedUrl } from '../api.js';
@@ -71,8 +71,12 @@ export async function showHomework(root, hw, back, done = null) {
 
   // ST-11 내 제출: 회차별 다시 듣기 (최신이 위, "최종" 표시)
   const subs = hw.latest_status
-    ? await db(`submissions?select=attempt_no,audio_path,submitted_at,is_latest,duration_sec&assignment_id=eq.${hw.id}&order=attempt_no.desc`)
+    ? await db(`submissions?select=id,attempt_no,audio_path,submitted_at,is_latest,duration_sec&assignment_id=eq.${hw.id}&order=attempt_no.desc`)
     : { data: [] };
+  // ST-13 선생님이 승인한 피드백 (가장 최근 회차 것)
+  const fbs = subs.data?.length ? await rpc('student_feedbacks', {}) : { data: [] };
+  const fb = (subs.data ?? []).map((x) => fbs.data?.find((f) => f.submission_id === x.id)).find(Boolean);
+  const feedback = fb ? feedbackCard(fb, subs.data.find((x) => x.id === fb.submission_id).attempt_no) : null;
   const urls = await Promise.all((subs.data ?? []).map((x) => signedUrl('recordings', x.audio_path)));
   const mine = subs.data?.length ? h('section', { className: 'panel' }, h('h2', { textContent: S.mine }),
     ...subs.data.map((x, i) => h('div', { className: 'attempt' },
@@ -101,6 +105,7 @@ export async function showHomework(root, hw, back, done = null) {
     banner,
     h('h1', { textContent: hw.title }),
     h('p', { className: 'muted', textContent: `${t.hw.types[hw.type]} · ${label} · ${t.hw.due} ${when(hw.due_at)}` }),
+    feedback,
     h('section', { className: 'panel script' },
       h('h2', { textContent: free ? S.answerThis : S.readThis }),
       h('p', { className: 'script-text', textContent: free ? hw.prompt_question : hw.reference_text })),
@@ -111,6 +116,20 @@ export async function showHomework(root, hw, back, done = null) {
     // ST-12 낼 수 있으면(마감·횟수·승인 확인은 서버가 계산한 block_reason) 녹음 칸, 이미 냈으면 [다시 제출] 뒤에
     hw.block_reason ? null : recordPanel(hw, afterSubmit, { closed: !!hw.latest_status }),
   );
+}
+
+// S5 피드백: 별점, 칭찬, 고칠 점, 연습 단어, (자유 말하기) 내용·더 좋은 표현
+function feedbackCard(fb, attemptNo) {
+  const f = fb.final ?? {};
+  const item = (title, ...kids) => (kids.some(Boolean) ? h('div', {}, h('h3', { textContent: title }), ...kids) : null);
+  return h('section', { className: 'panel fb-card' },
+    h('h2', { textContent: S.fb.title(attemptNo) }),
+    h('p', { className: 'fb-stars', ariaLabel: S.fb.stars(fb.stars), textContent: '★'.repeat(fb.stars) + '☆'.repeat(3 - fb.stars) }),
+    item(S.fb.praise, f.praise ? h('p', { textContent: f.praise }) : null),
+    item(S.fb.improve, f.improvements?.length ? h('ul', {}, ...f.improvements.map((x) => h('li', { textContent: x }))) : null),
+    item(S.fb.words, f.practice_words?.length ? h('p', { className: 'script-text', textContent: f.practice_words.join(' · ') }) : null),
+    item(S.fb.content, f.content_feedback ? h('p', { textContent: f.content_feedback }) : null),
+    item(S.fb.better, f.better_expression ? h('p', { className: 'script-text', textContent: f.better_expression }) : null));
 }
 
 // 제출 축하 색종이: CSS 애니메이션으로 2초 떨어지고 사라짐 (움직임 줄이기 설정이면 CSS가 숨김)

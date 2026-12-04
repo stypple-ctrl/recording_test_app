@@ -77,15 +77,6 @@ export async function showAssignments(el) {
     };
     return btn;
   };
-  // AI 분석 결과 미리 보기 (펼칠 때 불러옴). ponytail: M4 검토 화면(T5)이 생기면 그쪽으로 옮기고 지움
-  const results = (id) => {
-    const mine = (subs.data ?? []).filter((s) => s.assignment_id === id);
-    if (!mine.length) return null;
-    const box = h('div', { className: 'ai-list' });
-    const d = h('details', { className: 'missing' }, h('summary', { textContent: T.ai.open(mine.length) }), box);
-    d.ontoggle = () => { if (d.open) showResults(box, mine, st.data); };
-    return d;
-  };
   // 안 낸 학생 명단 (지금 이 반 학생 기준). 동의서가 안 된 학생은 낼 수 없으니 따로 표시
   const missing = (id) => {
     const done = new Set((subs.data ?? []).filter((s) => s.assignment_id === id).map((s) => s.student_id));
@@ -135,49 +126,12 @@ export async function showAssignments(el) {
         h('p', { className: 'muted', textContent: `${T.types[a.type]} · ${T.due} ${when(a.due_at)}` }),
         a.status === 'published' ? h('p', { className: 'muted', textContent: stat(a.id) }) : null,
         a.status === 'published' ? missing(a.id) : null,
-        results(a.id),
         retry(a.id)),
       h('div', { className: 'actions' },
         h('button', { className: 'small-btn', textContent: T.edit, onclick: () => showForm(el, cls.data, a, reload) }),
         h('button', { className: 'small-btn', textContent: T.copy,
           onclick: () => showForm(el, cls.data, { ...a, id: undefined, due_at: undefined, status: undefined }, reload, true) }))))),
   );
-}
-
-async function showResults(box, subs, students) {
-  const A = T.ai;
-  fill(box, h('p', { className: 'muted', textContent: t.loading }));
-  const ids = subs.map((s) => s.id).join(',');
-  const [sub, an, fb] = await Promise.all([
-    db(`submissions?select=id,student_id,status,attempt_no,audio_path,submitted_at&id=in.(${ids})&order=submitted_at.desc`),
-    db(`analyses?select=submission_id,pron_score,accuracy,fluency,prosody,completeness,transcript,word_details,raw&submission_id=in.(${ids})`),
-    db(`feedbacks?select=submission_id,stars,ai_draft&submission_id=in.(${ids})`),
-  ]);
-  if (!sub.ok || !an.ok || !fb.ok) return fill(box, h('p', { className: 'error', textContent: t.err.server_error }));
-  const name = (sid) => students.find((x) => x.id === sid)?.name ?? '';
-  const line = (label, text) => (text ? h('p', {}, h('strong', { textContent: `${label} ` }), text) : null);
-  const items = await Promise.all(sub.data.map(async (s) => {
-    const a = an.data.find((x) => x.submission_id === s.id);
-    const f = fb.data.find((x) => x.submission_id === s.id);
-    const dr = f?.ai_draft;
-    const url = await signedUrl('recordings', s.audio_path);
-    const w = a?.word_details ?? {};
-    return h('div', { className: 'ai-item' },
-      h('p', {}, h('strong', { textContent: name(s.student_id) }), h('span', { className: 'badge', textContent: A.status[s.status] ?? s.status }),
-        f?.stars ? h('span', { className: 'stars', textContent: ` ${'★'.repeat(f.stars)}` }) : null),
-      url ? h('audio', { controls: true, preload: 'none', src: url }) : null,
-      a ? h('p', { className: 'muted', textContent: A.scores(a) }) : h('p', { className: 'muted', textContent: A.notYet }),
-      s.status === 'needs_check' ? h('p', { className: 'error', textContent: A.check[a?.raw?.check] ?? A.check.auto }) : null,
-      line(A.transcript, a?.transcript),
-      line(A.omitted, w.omitted?.join(', ')), line(A.inserted, w.inserted?.join(', ')),
-      line(A.weak, w.weak?.map((x) => `${x.word}(${x.score})`).join(', ')),
-      dr ? h('div', { className: 'ai-draft' },
-        line(A.praise, dr.praise), line(A.improvements, dr.improvements?.join(' / ')),
-        line(A.practice, dr.practice_words?.join(', ')), line(A.content, dr.content_feedback), line(A.better, dr.better_expression),
-        line(A.note, dr.teacher_note)) : (a ? h('p', { className: 'muted', textContent: A.noDraft }) : null));
-  }));
-  fill(box, h('p', { className: 'muted', textContent: A.help }), ...items,
-    h('button', { className: 'small-btn', textContent: A.refresh, onclick: () => showResults(box, subs, students) }));
 }
 
 // 새 숙제 / 고치기 / 복사. 새로 만들거나 복사할 때는 반을 여러 개 고를 수 있음(반마다 숙제 1개씩 생김).
