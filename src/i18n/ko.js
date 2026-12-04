@@ -147,6 +147,7 @@ export default {
     minSec: '최소 길이(초)',
     maxSec: '최대 길이(초)',
     attempts: '제출 횟수',
+    remind: '마감 전날 저녁 8시, 안 낸 학생 학부모에게 문자 (전체 스위치가 켜져 있을 때)',
     publish: '게시하기',
     saveDraft: '임시저장',
     save: '저장',
@@ -215,6 +216,26 @@ export default {
     approved: (n) => `${n}건을 승인했어요.`,
     noHw: '게시된 숙제가 없어요.',
     help: '칸을 누르면 검토 화면이 열려요. 최근 숙제 8개까지 보여요.',
+  },
+
+  // A1 원장 대시보드 (AD-05, AD-06)
+  dash: {
+    tab: '대시보드',
+    scope: '최근 4주 숙제(진행 중 포함) 기준이에요. 제출률 = 낸 칸 / 학생×숙제, 처리율 = 승인 / 낸 칸.',
+    byClass: '반별',
+    byTeacher: '선생님별',
+    name: '이름',
+    submit: '제출률',
+    done: '처리율',
+    weeks: '최근 4주 추이 (마감이 지난 숙제)',
+    week: (ago) => (ago === 0 ? '이번 주' : `${ago}주 전`),
+    pct: (a, b) => (b ? `${Math.round((a / b) * 100)}% (${a}/${b})` : '-'),
+    ai: '이번 달 AI 사용량',
+    aiLine: (n, usd, krw) => `분석 ${n}건 · 예상 비용 약 ${krw.toLocaleString('ko-KR')}원 ($${usd.toFixed(2)})`,
+    noLimit: '월 한도는 아직 정하지 않았어요 (시범 운영 2주 뒤 정하기로 함).',
+    limit: (krw) => `월 한도 약 ${krw.toLocaleString('ko-KR')}원`,
+    over: '⚠️ 이번 달 AI 비용이 월 한도를 넘었어요.',
+    empty: '아직 숫자가 없어요.',
   },
 
   // T5 피드백 검토 (TC-05, 07, 08, 09)

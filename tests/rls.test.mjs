@@ -753,3 +753,97 @@ test('검토 중 표시: 다른 선생님이 2분 안에 보고 있으면 이름
   assert.equal((await rpc('admin', 'review_ping', { p_submission: subId })).data, USERS.teacherA.name);
   assert.ok((await rpc('teacherB', 'review_ping', { p_submission: subId })).status >= 400, '다른 반 선생님 거부');
 });
+
+// ── M5 미제출 알림(SY-04)·녹음 자동 삭제(SY-05)·원장 대시보드(AD-05, 06) ──
+
+test('미제출 알림: 내일 마감·안 낸 학생·동의·번호 있음만 대기열에, 같은 숙제는 한 번만, 스위치 꺼지면 0', async () => {
+  const asg = await freshAssignment(ID.classA);
+  const k = new Date(Date.now() + 9 * 3600e3); // 한국 날짜로 내일 21:00
+  const due = new Date(Date.UTC(k.getUTCFullYear(), k.getUTCMonth(), k.getUTCDate() + 1, 12));
+  await api(`/rest/v1/assignments?id=eq.${asg}`, { method: 'PATCH', headers: svc, body: { due_at: due } });
+  const ids = [1, 2, 3, 4].map(stu); // 1: 냄, 2: 동의 안 함, 3: 알림 대상, 4: 번호 없음
+  const old = (await api(`/rest/v1/students?select=id,parent_phone&id=in.(${ids})`, { headers: svc })).data;
+  try {
+    for (const [n, phone] of [[1, '01000000001'], [2, '01000000002'], [3, '01000000003'], [4, null]]) {
+      await api(`/rest/v1/students?id=eq.${stu(n)}`, { method: 'PATCH', headers: svc, body: { parent_phone: phone } });
+    }
+    assert.ok((await submit('stuA1', asg, 1)).status < 300);
+    assert.ok((await rpc('teacherA', 'queue_missing_reminders', { p_class: ID.classA, p_force: true })).status >= 400, '선생님은 못 부름');
+    assert.ok((await rpc('admin', 'queue_missing_reminders', { p_class: ID.classA, p_force: true })).status >= 400, '원장도 직접 못 부름');
+    assert.equal((await svcRpc('queue_missing_reminders', { p_class: ID.classA })).data, 0, '전체 스위치 꺼짐 → 0');
+    await svcRpc('queue_missing_reminders', { p_class: ID.classA, p_force: true });
+    await svcRpc('queue_missing_reminders', { p_class: ID.classA, p_force: true });
+    const q = (await api(`/rest/v1/notifications?assignment_id=eq.${asg}&select=student_id,phone,status`, { headers: svc })).data;
+    assert.deepEqual(q, [{ student_id: stu(3), phone: '01000000003', status: 'queued' }]);
+    // 시험 모드(기본값): 실제로 안 보내고 "test"로 기록, 문구는 남김
+    assert.equal((await daily({ job: 'sms' })).status, 202);
+    let n;
+    for (let i = 0; i < 15 && n?.status !== 'test'; i++) {
+      await new Promise((ok) => setTimeout(ok, 1000));
+      n = (await api(`/rest/v1/notifications?assignment_id=eq.${asg}&select=status,message,sent_at`, { headers: svc })).data[0];
+    }
+    assert.equal(n.status, 'test');
+    assert.equal(n.sent_at, null);
+    assert.match(n.message, new RegExp(`${NAMES[2]} 학생 .*테스트 제출`));
+    // 알림 끈 숙제는 안 감
+    const off = await freshAssignment(ID.classA);
+    await api(`/rest/v1/assignments?id=eq.${off}`, { method: 'PATCH', headers: svc, body: { due_at: due, remind_enabled: false } });
+    await svcRpc('queue_missing_reminders', { p_class: ID.classA, p_force: true });
+    assert.equal((await api(`/rest/v1/notifications?assignment_id=eq.${off}&select=id`, { headers: svc })).data.length, 0);
+    // 기록은 원장만 봄
+    assert.equal((await rows('teacherA', `notifications?assignment_id=eq.${asg}&select=id`)).data.length, 0);
+    assert.equal((await rows('admin', `notifications?assignment_id=eq.${asg}&select=id`)).data.length, 1);
+  } finally {
+    for (const s of old) await api(`/rest/v1/students?id=eq.${s.id}`, { method: 'PATCH', headers: svc, body: { parent_phone: s.parent_phone } });
+  }
+});
+
+const daily = (body, secret = env.JOB_SECRET) => api('/functions/v1/daily-jobs', { method: 'POST',
+  headers: { 'x-job-secret': secret ?? '' }, body });
+
+test('녹음 자동 삭제: 보관 기간 지난 파일만 지우고 점수·제출 기록은 남김, 비밀 신호 없으면 거부', async () => {
+  assert.equal((await daily({ job: 'cleanup' }, 'wrong')).status, 403);
+  const oldAsg = await freshAssignment(ID.classA);
+  const newAsg = await freshAssignment(ID.classA);
+  assert.ok((await submit('stuA1', oldAsg, 1)).status < 300);
+  assert.ok((await submit('stuA1', newAsg, 1)).status < 300);
+  const sub = async (a) => (await api(`/rest/v1/submissions?assignment_id=eq.${a}&select=id,audio_path,audio_deleted_at`, { headers: svc })).data[0];
+  const o = await sub(oldAsg);
+  const n = await sub(newAsg);
+  const longAgo = new Date(); longAgo.setMonth(longAgo.getMonth() - 13);
+  await api(`/rest/v1/submissions?id=eq.${o.id}`, { method: 'PATCH', headers: svc, body: { submitted_at: longAgo } });
+  await settled(o.id); // 제출하면 AI 분석이 돌아서, 끝난 뒤에 점수를 적어야 덮어쓰이지 않음
+  await upsert('analyses', [{ submission_id: o.id, transcript: 'old one', pron_score: 80 }], 'submission_id');
+  assert.equal((await daily({ job: 'cleanup' })).status, 202);
+  let gone;
+  for (let i = 0; i < 20 && !gone; i++) { await new Promise((ok) => setTimeout(ok, 1000)); gone = (await sub(oldAsg)).audio_deleted_at; }
+  assert.ok(gone, '12개월 지난 제출은 지운 날짜가 적힘');
+  const file = (p) => api(`/storage/v1/object/recordings/${p}`, { headers: svc });
+  assert.ok((await file(o.audio_path)).status >= 400, '오래된 파일은 없어짐');
+  assert.equal((await file(n.audio_path)).status, 200, '최근 파일은 남음');
+  assert.equal((await sub(newAsg)).audio_deleted_at, null);
+  const an = (await api(`/rest/v1/analyses?submission_id=eq.${o.id}&select=transcript,pron_score`, { headers: svc })).data[0];
+  assert.deepEqual(an, { transcript: 'old one', pron_score: 80 }, '점수·받아쓰기는 남음');
+  await api(`/rest/v1/analyses?submission_id=eq.${o.id}`, { method: 'DELETE', headers: svc });
+});
+
+test('원장 대시보드: 원장만, A반 숫자가 DB와 일치', async () => {
+  assert.ok((await rpc('teacherA', 'admin_stats', {})).status >= 400, '선생님 거부');
+  assert.ok((await rpc('stuA1', 'admin_stats', {})).status >= 400, '학생 거부');
+  const asg = await freshAssignment(ID.classA);
+  assert.ok((await submit('stuA1', asg, 1)).status < 300);
+  const r = await rpc('admin', 'admin_stats', {});
+  assert.ok(r.status < 300, JSON.stringify(r.data));
+  // 직접 세기: A반 게시 숙제(마감 28일 전부터) × 활동 학생, 그중 낸 칸·승인 칸
+  const since = new Date(Date.now() - 28 * 86400e3).toISOString();
+  const hw = (await api(`/rest/v1/assignments?select=id&class_id=eq.${ID.classA}&status=eq.published&due_at=gte.${since}`, { headers: svc })).data.map((a) => a.id);
+  const st = (await api(`/rest/v1/students?select=id&class_id=eq.${ID.classA}&is_active=eq.true`, { headers: svc })).data.map((s) => s.id);
+  const subs = (await api(`/rest/v1/submissions?select=student_id,status&is_latest=eq.true&assignment_id=in.(${hw})`, { headers: svc })).data
+    .filter((s) => st.includes(s.student_id));
+  const a = r.data.classes.find((c) => c.name === CLASS.A);
+  assert.deepEqual(a, { name: CLASS.A, expected: hw.length * st.length, submitted: subs.length, approved: subs.filter((s) => s.status === 'approved').length });
+  const t = r.data.teachers.find((x) => x.name === USERS.teacherA.name);
+  assert.ok(t.expected >= a.expected, '선생님 A 숫자에 A반이 들어감');
+  assert.equal(r.data.weeks.length, 4);
+  assert.ok(Number.isFinite(Number(r.data.ai.count)) && Number(r.data.ai.usd_krw) > 0);
+});

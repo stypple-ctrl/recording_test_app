@@ -9,7 +9,7 @@ import { HW_HEADERS, MAX_ROWS, checkHomeworkRows, markDuplicates } from './hw-cs
 
 const T = t.hw;
 const FILTER_KEY = 'hw_class_filter';
-const COLS = 'id,class_id,title,type,reference_text,prompt_question,due_at,min_sec,max_sec,max_attempts,status,model_audio_path,model_audio_tts';
+const COLS = 'id,class_id,title,type,reference_text,prompt_question,due_at,min_sec,max_sec,max_attempts,remind_enabled,status,model_audio_path,model_audio_tts';
 const DEFAULTS = { type: 'reading', min_sec: 2, max_sec: 300, max_attempts: 3 };
 const PAGE = 1000; // 서버가 한 번에 주는 최대 줄 수
 
@@ -150,6 +150,7 @@ async function showForm(el, classes, a, onDone, copying = false) {
     min_sec: h('input', { className: 'text-input', type: 'number', min: 0, max: 299, required: true, value: a.min_sec }),
     max_sec: h('input', { className: 'text-input', type: 'number', min: 10, max: 300, required: true, value: a.max_sec }),
     max_attempts: h('input', { className: 'text-input', type: 'number', min: 1, max: 10, required: true, value: a.max_attempts }),
+    remind: h('input', { type: 'checkbox', className: 'check', checked: a.remind_enabled ?? true }),
   };
   const textLabel = h('span');
   const setTextLabel = () => { textLabel.textContent = type.value === 'free_talk' ? T.question : T.sentence; };
@@ -166,6 +167,7 @@ async function showForm(el, classes, a, onDone, copying = false) {
       h('label', {}, h('span', { textContent: T.minSec }), f.min_sec),
       h('label', {}, h('span', { textContent: T.maxSec }), f.max_sec),
       h('label', {}, h('span', { textContent: T.attempts }), f.max_attempts)),
+    h('label', { className: 'who' }, f.remind, h('span', { textContent: T.remind })),
     h('fieldset', { className: 'boxes' }, h('legend', { textContent: T.model }), model.el),
     msg);
 
@@ -189,7 +191,7 @@ async function showForm(el, classes, a, onDone, copying = false) {
     const free = type.value === 'free_talk';
     const body = {
       title: f.title.value.trim(), type: type.value, due_at: due, min_sec: min, max_sec: max,
-      max_attempts: Number(f.max_attempts.value), status,
+      max_attempts: Number(f.max_attempts.value), remind_enabled: f.remind.checked, status,
       reference_text: free ? null : f.text.value.trim(), prompt_question: free ? f.text.value.trim() : null,
     };
     say(msg, true, t.loading);

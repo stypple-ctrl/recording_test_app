@@ -7,10 +7,11 @@ import { showTeachers } from './teachers.js';
 import { showConsent } from './consent.js';
 import { showAssignments } from '../teacher/assignments.js';
 import { showBoard } from '../teacher/board.js';
+import { showDashboard } from './dashboard.js';
 
 const TAB_KEY = 'admin_tab';
 const ALL = {
-  homework: [t.hw.tab, showAssignments], board: [t.bd.tab, showBoard],
+  homework: [t.hw.tab, showAssignments], board: [t.bd.tab, showBoard], dash: [t.dash.tab, showDashboard],
   classes: [t.admin.tabClasses, showClasses], students: [t.admin.tabStudents, showStudents],
   teachers: [t.admin.tabTeachers, showTeachers], consent: [t.admin.tabConsent, showConsent],
 };
