@@ -69,7 +69,7 @@ export function recordPanel(hw, onSubmitted, { closed = false } = {}) {
     let seq = 0; let sec = before; let interrupted = false; let rec = null;
     const time = h('strong', { className: 'timer', textContent: mmss(before) });
     const stop = h('button', { className: 'primary rec-big stop', type: 'button', textContent: R.stop });
-    const hint = h('p', { className: 'muted', textContent: R.recording });
+    const hint = h('p', { className: 'muted', role: 'status', textContent: R.recording }); // 자동 멈춤 안내를 화면 읽기 프로그램도 읽어 줌
     // 말소리가 충분히 쌓인 뒤 조용한 시간이 쌓이면 안내 → 그래도 조용하면 멈춤(autostop.js). 다시 말하면 처음부터 셈
     const judge = autoStopper(rule);
     let trimSec = 0; // 자동으로 멈췄으면 끝의 조용한 구간을 잘라 냄(말 끝나고 1초만 남김)

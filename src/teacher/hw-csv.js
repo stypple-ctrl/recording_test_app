@@ -12,21 +12,27 @@ export const MAX_ROWS = 200;
 const TYPES = { 따라읽기: 'reading', 낭독: 'reading', 자유말하기: 'free_talk' };
 const DEFAULT_TIME = [21, 0]; // ponytail: 마감 시각을 안 쓰면 저녁 9시
 
-// "2026-12-10 21:00", "2026/12/10", "2026. 12. 10 21:00" → Date (로컬 시각) 또는 null
+// "2026-12-10 21:00", "2026/12/10", "2026. 12. 10 21:00", 엑셀 모양 "2026-12-10 21:00:00"·"2026-12-10 오후 9:00"·"9:00 PM"
+// → Date (로컬 시각) 또는 null
 export function parseDue(s) {
-  const m = /^(\d{4})\s*[-./]\s*(\d{1,2})\s*[-./]\s*(\d{1,2})\.?(?:\s+(\d{1,2}):(\d{2}))?$/.exec(s.trim());
+  const m = /^(\d{4})\s*[-./]\s*(\d{1,2})\s*[-./]\s*(\d{1,2})\.?(?:\s+(오전|오후|AM|PM)?\s*(\d{1,2}):(\d{2})(?::\d{2})?(?:\s*(AM|PM))?)?$/i.exec(s.trim());
   if (!m) return null;
   const [y, mo, d] = [+m[1], +m[2], +m[3]];
-  const [hh, mm] = m[4] ? [+m[4], +m[5]] : DEFAULT_TIME;
+  let [hh, mm] = m[5] ? [+m[5], +m[6]] : DEFAULT_TIME;
+  const ap = (m[4] ?? m[7] ?? '').toUpperCase();
+  if (ap) {
+    if (hh < 1 || hh > 12) return null;
+    hh = (hh % 12) + (ap === '오후' || ap === 'PM' ? 12 : 0);
+  }
   const date = new Date(y, mo - 1, d, hh, mm);
   return date.getMonth() === mo - 1 && date.getDate() === d && hh < 24 && mm < 60 ? date : null;
 }
 
 const int = (v, def) => (v === '' || v === undefined ? def : /^\d+$/.test(v) ? Number(v) : NaN);
 
-// rows: readCsvFile 결과, classes: [{id, name}] (내가 낼 수 있는 반), defaults: { min_sec, max_sec, max_attempts }
+// rows·lines: readCsvFile 결과(lines = 엑셀 줄 번호), classes: [{id, name}] (내가 낼 수 있는 반), defaults: { min_sec, max_sec, max_attempts }
 // → [{ row: 엑셀 줄 번호, body?: 저장할 숙제, errors: ['class', ...] }]
-export function checkHomeworkRows(rows, classes, defaults, now = new Date()) {
+export function checkHomeworkRows(rows, classes, defaults, now = new Date(), lines = []) {
   const byName = new Map(classes.map((c) => [c.name.replace(/\s/g, ''), c.id]));
   return rows.map((r, i) => {
     const errors = [];
@@ -49,7 +55,7 @@ export function checkHomeworkRows(rows, classes, defaults, now = new Date()) {
       min_sec: min, max_sec: max, max_attempts: tries,
       reference_text: type === 'reading' ? text : null, prompt_question: type === 'free_talk' ? text : null,
     };
-    return { row: i + 2, title, className: r.class ?? '', body, errors }; // 엑셀 1번 줄은 칸 이름
+    return { row: lines[i] ?? i + 2, title, className: r.class ?? '', body, errors }; // 엑셀 1번 줄은 칸 이름
   });
 }
 

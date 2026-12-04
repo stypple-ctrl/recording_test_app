@@ -3,15 +3,16 @@
 // - 체험 학생 한예린(초4 Grape) : 반 코드 + PIN 1234
 // 비밀번호는 .env.demo 에만 저장(저장소에 안 올라감). 자동 테스트는 이 계정을 건드리지 않음.
 // 실행: node scripts/demo_accounts.mjs
-import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, chmodSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 
 const read = (f) => Object.fromEntries(readFileSync(new URL(`../${f}`, import.meta.url), 'utf8')
   .split('\n').filter((l) => l.includes('=') && !l.startsWith('#')).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1).trim()]));
 const env = read('.env');
-const URL_ = 'https://mbnvpqyzapmevhwwkzpt.supabase.co';
 const SECRET = env.SUPABASE_SECRET_KEY;
-const PUB = readFileSync(new URL('../src/config.js', import.meta.url), 'utf8').match(/sb_publishable_[\w-]+/)[0];
+const CONFIG = readFileSync(new URL('../src/config.js', import.meta.url), 'utf8');
+const URL_ = CONFIG.match(/https:\/\/[\w-]+\.supabase\.co/)[0]; // 앱과 같은 서버 (코드에 주소를 따로 적지 않음)
+const PUB = CONFIG.match(/sb_publishable_[\w-]+/)[0];
 const svc = { apikey: SECRET, Authorization: `Bearer ${SECRET}`, 'Content-Type': 'application/json' };
 const DEMO = existsSync(new URL('../.env.demo', import.meta.url)) ? read('.env.demo') : {};
 const password = DEMO.DEMO_PASSWORD || randomBytes(9).toString('base64url');
@@ -58,5 +59,6 @@ writeFileSync(new URL('../.env.demo', import.meta.url), [
   '# 체험용 계정 (가짜 데이터). 저장소에 올리지 않음.',
   `DEMO_ADMIN_EMAIL=${ADMIN}`, `DEMO_TEACHER_EMAIL=${TEACHER}`, `DEMO_PASSWORD=${password}`,
   `DEMO_STUDENT=초4 Grape(반 코드 ${grape.class_code}) 한예린, PIN 1234`, '',
-].join('\n'));
+].join('\n'), { mode: 0o600 });
+chmodSync(new URL('../.env.demo', import.meta.url), 0o600); // 비밀번호 파일은 나만 읽게
 console.log('체험 계정 준비 완료 → .env.demo');

@@ -4,7 +4,7 @@ import { h, fill, say } from '../ui.js';
 import { db, uploadFile, removeFile, signedUrl, callFunction } from '../api.js';
 import { audioField } from '../audio/field.js';
 import { when, toLocalInput, fromLocalInput } from '../format.js';
-import { readCsvFile, downloadCsv } from '../csv.js';
+import { readCsvFile, downloadCsv, csvCell } from '../csv.js';
 import { HW_HEADERS, MAX_ROWS, checkHomeworkRows, markDuplicates } from './hw-csv.js';
 
 const T = t.hw;
@@ -67,7 +67,7 @@ export async function showAssignments(el) {
     const left = st.data.filter((x) => !done.has(x.id));
     if (!left.length) return h('p', { className: 'muted', textContent: T.allDone });
     return h('details', { className: 'missing' }, h('summary', { textContent: T.missing(left.length) }),
-      h('p', { textContent: left.map((x) => (x.consent_status === 'agreed' ? x.name : T.noConsent(x.name))).join(', ') }));
+      h('p', { textContent: left.map((x) => ({ agreed: x.name, refused: T.refused(x.name) })[x.consent_status] ?? T.noConsent(x.name)).join(', ') }));
   };
 
   const sel = h('select', { ariaLabel: T.classLabel }, ...cls.data.map((c) => h('option', { value: c.id, textContent: c.name, selected: c.id === filter })));
@@ -100,7 +100,7 @@ export async function showAssignments(el) {
     h('button', { className: 'primary', textContent: T.newHw, onclick: () => showForm(el, cls.data, { ...DEFAULTS, class_id: filter }, reload) }),
     h('div', { className: 'actions' },
       h('button', { className: 'small-btn', textContent: T.bulk.upload, onclick: () => csvInput.click() }),
-      h('button', { className: 'link', textContent: T.bulk.sample, onclick: () => downloadCsv(T.bulk.sampleFile, T.bulk.sampleText(cls.data[0].name, sampleDue())) }),
+      h('button', { className: 'link', textContent: T.bulk.sample, onclick: () => downloadCsv(T.bulk.sampleFile, T.bulk.sampleText(csvCell(cls.data.find((c) => c.id === filter).name), sampleDue())) }),
       csvInput, publishAll),
     hw.data.length ? null : h('p', { className: 'muted', textContent: T.noHw }),
     h('ul', { className: 'rows' }, ...hw.data.map((a) => h('li', { className: 'row' },
@@ -250,7 +250,7 @@ async function previewBulk(el, classes, csv, onDone) {
   }
   if (!csv.rows.length) return fill(el, h('p', { className: 'error', textContent: B.empty }), back);
   if (csv.rows.length > MAX_ROWS) return fill(el, h('p', { className: 'error', textContent: B.tooMany(MAX_ROWS) }), back);
-  const checked = checkHomeworkRows(csv.rows, classes, DEFAULTS);
+  const checked = checkHomeworkRows(csv.rows, classes, DEFAULTS, new Date(), csv.lines);
   // 이미 있는 숙제와 겹치는지 (같은 반·제목·마감)
   const rows = checked.filter((x) => x.body);
   if (rows.length) {

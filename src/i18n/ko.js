@@ -122,6 +122,7 @@ export default {
     missing: (n) => `안 낸 학생 ${n}명 보기`,
     allDone: '모두 냈어요 👏',
     noConsent: (name) => `${name}(동의서 미확인 → 제출 불가)`,
+    refused: (name) => `${name}(동의 거부 → 제출 불가)`,
     edit: '고치기',
     copy: '복사',
     newTitle: '새 숙제 만들기',

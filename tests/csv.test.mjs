@@ -1,11 +1,21 @@
 // CSV 읽기 확인 (엑셀이 만드는 따옴표·줄바꿈 모양)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseCsv } from '../src/csv.js';
+import { parseCsv, csvRows, csvCell } from '../src/csv.js';
 
 test('CSV: 따옴표 안 쉼표, 따옴표 두 번, CRLF, 빈 줄', () => {
   const text = '이름,학교\r\n"김, 철수","가나""초"\r\n\r\n이영희,다라초';
-  assert.deepEqual(parseCsv(text), [['이름', '학교'], ['김, 철수', '가나"초'], ['이영희', '다라초']]);
+  assert.deepEqual(parseCsv(text), [['이름', '학교'], ['김, 철수', '가나"초'], [''], ['이영희', '다라초']]);
+});
+
+test('CSV: 빈 줄을 빼도 엑셀 줄 번호 유지, 같은 뜻 칸 둘이면 빈칸 아닌 값, 양식 값 따옴표', () => {
+  const H = { 반: 'class', 문장: 'text', 질문: 'text' };
+  const out = csvRows('\uFEFF반,문장,질문\r\n초3 Apple,Hi.,\r\n,,\r\n초3 Apple,,What?\r\n', H);
+  assert.deepEqual(out.keys, ['class', 'text', 'text']);
+  assert.deepEqual(out.rows, [{ class: '초3 Apple', text: 'Hi.' }, { class: '초3 Apple', text: 'What?' }]);
+  assert.deepEqual(out.lines, [2, 4]);
+  assert.equal(csvCell('초3, Apple'), '"초3, Apple"');
+  assert.deepEqual(parseCsv(csvCell('a "b", c')), [['a "b", c']]);
 });
 
 test('숙제 일괄 등록: 정상 줄은 임시저장 숙제로, 틀린 줄은 이유와 함께', async () => {
@@ -32,6 +42,12 @@ test('숙제 일괄 등록: 정상 줄은 임시저장 숙제로, 틀린 줄은 
   assert.deepEqual(out[3].errors, ['due']);
   assert.equal(parseDue('2026-02-30'), null, '없는 날짜');
   assert.equal(parseDue('2026. 12. 10 21:00').getDate(), 10);
+  const hm = (x) => { const d = parseDue(x); return d && [d.getHours(), d.getMinutes()]; };
+  assert.deepEqual(hm('2026-12-10 21:00:00'), [21, 0], '엑셀: 초 붙은 시각');
+  assert.deepEqual(hm('2026-12-10 오후 9:30'), [21, 30]);
+  assert.deepEqual(hm('2026-12-10 오전 12:00'), [0, 0]);
+  assert.deepEqual(hm('2026-12-10 9:00 PM'), [21, 0]);
+  assert.equal(parseDue('2026-12-10 오후 13:00'), null, '오후 13시는 없음');
 });
 
 test('숙제 일괄 등록: 이미 있는 숙제·파일 안 중복은 "이미 있음"으로 막음', async () => {
