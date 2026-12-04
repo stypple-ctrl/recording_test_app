@@ -1,0 +1,75 @@
+// SY-03 AI 분석 계산 부분 (인터넷 없이 돌아감)
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readWav, writeWav, splitSamples, mergeAzure, compareToReference, secondCheck, stars, costUsd, weakWords }
+  from '../supabase/functions/analyze-submission/logic.js';
+
+// 설정 표(app_settings) 기본값과 같은 값
+const S = {
+  check_min_words: 3, check_min_completeness: 50,
+  star_read3_pron: 85, star_read3_completeness: 90, star_read2_pron: 70,
+  star_free3_pron: 80, star_free2_pron: 65, free_short_words: 10,
+  claude_usd_in_mtok: 0.1, claude_usd_out_mtok: 0.5, azure_usd_per_hour: 0,
+};
+
+test('WAV 쓰고 다시 읽기', () => {
+  const s = new Int16Array([0, 100, -100, 32767]);
+  assert.deepEqual([...readWav(writeWav(s))], [...s]);
+  assert.throws(() => readWav(new Uint8Array(50)), /not_wav/);
+});
+
+test('조각내기: 25초 이하로, 조용한 곳에서, 빠짐없이', () => {
+  const sec = 16000;
+  const s = new Int16Array(70 * sec).fill(1000);
+  s.fill(0, 22 * sec, 22 * sec + sec / 5); // 22초쯤 조용한 곳
+  const parts = splitSamples(s, 25);
+  assert.ok(parts.every((p) => p.length <= 25 * sec));
+  assert.equal(parts.reduce((n, p) => n + p.length, 0), s.length);
+  assert.ok(Math.abs(parts[0].length / sec - 22.1) < 0.2, `첫 조각 ${parts[0].length / sec}초`);
+  assert.equal(splitSamples(new Int16Array(10 * sec)).length, 1);
+});
+
+test('Azure 조각 결과 합치기: 길이로 가중 평균, 단어 시간 밀기', () => {
+  const m = mergeAzure([
+    { sec: 20, nbest: { Display: 'Hello there.', AccuracyScore: 90, FluencyScore: 80, ProsodyScore: 70, PronScore: 80, Words: [{ Word: 'hello', Offset: 0 }] } },
+    { sec: 10, nbest: { Display: 'Bye.', AccuracyScore: 60, FluencyScore: 50, ProsodyScore: 40, PronScore: 50, Words: [{ Word: 'bye', Offset: 1e7 }] } },
+    { sec: 5, nbest: null }, // 말 없는 조각은 점수에서 빠짐
+  ]);
+  assert.equal(m.transcript, 'Hello there. Bye.');
+  assert.equal(m.accuracy, 80);
+  assert.equal(m.pron_score, 70);
+  assert.equal(m.words[1].Offset, 21e7);
+});
+
+test('기준 문장 비교: 빠뜨림·추가·완성도', () => {
+  const r = compareToReference('I think the weather is nice.', ['i', 'think', 'they', 'weather', 'is', 'very', 'nice']);
+  assert.deepEqual(r.omitted, ['the']);
+  assert.deepEqual(r.inserted, ['they', 'very']);
+  assert.equal(r.completeness, 83.3);
+  assert.equal(compareToReference('Hello', []).completeness, 0);
+});
+
+test('2차 점검: 단어 3개 미만, 따라 읽기 완성도 50 미만', () => {
+  assert.equal(secondCheck({ type: 'free_talk', wordCount: 2 }, S), 'too_few_words');
+  assert.equal(secondCheck({ type: 'reading', wordCount: 10, completeness: 40 }, S), 'low_completeness');
+  assert.equal(secondCheck({ type: 'reading', wordCount: 10, completeness: 60 }, S), null);
+  assert.equal(secondCheck({ type: 'free_talk', wordCount: 10, completeness: null }, S), null);
+});
+
+test('별점 (PRD 6-3)', () => {
+  assert.equal(stars({ type: 'reading', pron: 86, completeness: 95 }, S), 3);
+  assert.equal(stars({ type: 'reading', pron: 86, completeness: 80 }, S), 2);
+  assert.equal(stars({ type: 'reading', pron: 69, completeness: 100 }, S), 1);
+  assert.equal(stars({ type: 'free_talk', pron: 85, answered: true, wordCount: 20 }, S), 3);
+  assert.equal(stars({ type: 'free_talk', pron: 85, answered: false, wordCount: 20 }, S), 2);
+  assert.equal(stars({ type: 'free_talk', pron: 85, answered: true, wordCount: 4 }, S), 2);
+  assert.equal(stars({ type: 'free_talk', pron: 60, answered: true, wordCount: 20 }, S), 1);
+  assert.equal(stars({ type: 'reading', pron: null }, S), 1);
+  assert.equal(stars({ type: 'reading', pron: 92, completeness: 0, check: 'low_completeness' }, S), 1, '확인 필요면 ★');
+});
+
+test('약한 단어, 비용', () => {
+  assert.deepEqual(weakWords([{ Word: 'a', AccuracyScore: 90 }, { Word: 'b', AccuracyScore: 40 }, { Word: 'c', AccuracyScore: 20 }]),
+    [{ word: 'c', score: 20 }, { word: 'b', score: 40 }]);
+  assert.equal(costUsd({ inTok: 1000, outTok: 200, audioSec: 60 }, S), 0.0002);
+});

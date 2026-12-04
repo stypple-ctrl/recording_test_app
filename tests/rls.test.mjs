@@ -637,3 +637,68 @@ test('원어민 자동 음성: 선생님 녹음은 그대로 두고, 문장이 �
   const r = await tts(); // 문장이 바뀜 → 새로 만들려 함 (애저 키가 없으면 not_configured)
   assert.ok(r.data.made || r.data.reason === 'not_configured', JSON.stringify(r.data));
 });
+
+// ── M3 / SY-03 AI 분석 작업, TC-09 다시 분석 ──
+const job = async (subId) => (await api(`/rest/v1/analysis_jobs?submission_id=eq.${subId}&select=*`, { headers: svc })).data[0];
+const setJob = (subId, body) => api(`/rest/v1/analysis_jobs?submission_id=eq.${subId}`, { method: 'PATCH', headers: svc, body });
+const svcRpc = (fn, body) => api(`/rest/v1/rpc/${fn}`, { method: 'POST', headers: svc, body });
+// 제출하면 서버 함수가 바로 분석을 시작함 → 끝날 때까지 기다린 뒤 손댐 (최대 30초)
+async function settled(subId) {
+  for (let i = 0; i < 30; i++) {
+    const j = await job(subId);
+    if (!['queued', 'running'].includes(j.state) || (j.state === 'queued' && new Date(j.next_run_at) > new Date())) return j;
+    await new Promise((ok) => { setTimeout(ok, 1000); });
+  }
+  return job(subId);
+}
+
+test('분석 작업: 제출하면 작업이 생기고, 작업 함수는 서버만 부를 수 있음', async () => {
+  const asg = await freshAssignment(ID.classA);
+  const subId = (await submit('stuA1', asg, 1)).data.id;
+  assert.ok(await job(subId), '제출하면 분석 작업이 생김');
+  for (const who of ['stuA1', 'teacherA', 'admin']) {
+    assert.ok((await rpc(who, 'claim_analysis_job', { p_job: randomUUID() })).status >= 400, `${who}는 작업을 맡을 수 없음`);
+    assert.ok((await rpc(who, 'fail_analysis_job', { p_job: randomUUID(), p_error: 'x', p_busy: false })).status >= 400);
+  }
+});
+
+test('분석 실패: 1분 뒤, 5분 뒤 다시 하고, 3번째도 실패하면 "분석 실패"', async () => {
+  const asg = await freshAssignment(ID.classA);
+  const subId = (await submit('stuA1', asg, 1)).data.id;
+  const j = await settled(subId);
+  const fail = async (tries) => {
+    await setJob(subId, { state: 'running', tries });
+    await svcRpc('fail_analysis_job', { p_job: j.id, p_error: 'test', p_busy: false });
+    return job(subId);
+  };
+  let r = await fail(1);
+  assert.equal(r.state, 'queued');
+  assert.ok(Math.abs(new Date(r.next_run_at) - Date.now() - 60e3) < 15e3, '첫 재시도는 1분 뒤');
+  r = await fail(2);
+  assert.ok(Math.abs(new Date(r.next_run_at) - Date.now() - 300e3) < 15e3, '두 번째는 5분 뒤');
+  await api(`/rest/v1/submissions?id=eq.${subId}`, { method: 'PATCH', headers: svc, body: { status: 'analyzing' } });
+  r = await fail(3);
+  assert.equal(r.state, 'error');
+  const sub = (await api(`/rest/v1/submissions?id=eq.${subId}&select=status`, { headers: svc })).data[0];
+  assert.equal(sub.status, 'failed');
+  r = await (async () => { await setJob(subId, { state: 'running', tries: 1 }); await svcRpc('fail_analysis_job', { p_job: j.id, p_error: 'busy', p_busy: true }); return job(subId); })();
+  assert.equal(r.tries, 0, '바쁨(429)은 횟수에 안 셈');
+  await setJob(subId, { state: 'error' }); // 테스트 작업은 다시 안 돌게
+});
+
+test('다시 분석: 그 반 선생님·원장만, 승인된 제출은 거부', async () => {
+  const asg = await freshAssignment(ID.classA);
+  const subId = (await submit('stuA1', asg, 1)).data.id;
+  await settled(subId);
+  assert.ok((await rpc('teacherB', 'reanalyze_submission', { p_submission: subId })).status >= 400, '다른 반 선생님 거부');
+  assert.ok((await rpc('stuA1', 'reanalyze_submission', { p_submission: subId })).status >= 400, '학생 거부');
+  await setJob(subId, { state: 'error' });
+  let r = await rpc('teacherA', 'reanalyze_submission', { p_submission: subId });
+  assert.ok(r.status < 300, JSON.stringify(r.data));
+  const j = await job(subId);
+  assert.ok(j.tries <= 1 && j.state !== 'error' && j.last_error === null, `작업이 처음부터 다시 ${JSON.stringify(j)}`); // 서버가 바로 맡으면 1
+  await settled(subId);
+  await api(`/rest/v1/submissions?id=eq.${subId}`, { method: 'PATCH', headers: svc, body: { status: 'approved' } });
+  r = await rpc('admin', 'reanalyze_submission', { p_submission: subId });
+  assert.ok(r.status >= 400 && JSON.stringify(r.data).includes('already_approved'), JSON.stringify(r.data));
+});
