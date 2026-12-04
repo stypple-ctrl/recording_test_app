@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Speaking Box 선생님 사용법</title>
+<style>
+  @page { size: A4; margin: 11mm; }
+  body { font-family: -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; color: #1d2b24; margin: 0 auto; max-width: 188mm; line-height: 1.45; font-size: 12px; }
+  h1 { font-size: 21px; margin: 0 0 2px; color: #1f5c45; }
+  .sub { margin: 0 0 8px; color: #555; }
+  h2 { font-size: 14px; margin: 9px 0 3px; color: #1f5c45; border-bottom: 1.5px solid #c9d8cf; padding-bottom: 2px; }
+  ol, ul { margin: 3px 0; padding-left: 18px; }
+  li { margin: 1px 0; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
+  .btn { display: inline-block; border: 1.2px solid #1f5c45; border-radius: 5px; padding: 0 5px; font-weight: 700; font-size: 11px; }
+  .c { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: -1px; }
+  table { border-collapse: collapse; width: 100%; font-size: 11.5px; }
+  td { border: 1px solid #c9d8cf; padding: 2px 6px; vertical-align: top; }
+  td:first-child { white-space: nowrap; }
+  .tip { background: #f3f7f4; border-radius: 8px; padding: 6px 10px; margin-top: 8px; }
+</style>
+</head>
+<body>
+  <h1>🎧 Speaking Box 선생님 사용법</h1>
+  <p class="sub">접속 주소: <b>【주소는 배포 뒤 채움】</b> → 아래 <b>선생님 로그인</b> → 이메일·비밀번호. 처음엔 원장님이 보낸 초대 메일의 링크로 비밀번호를 정해요.</p>
+
+  <div class="two">
+  <div>
+    <h2>① 숙제 내기 ([숙제] 탭)</h2>
+    <ol>
+      <li><span class="btn">+ 새 숙제</span> → 반 고르기(여러 반 가능)</li>
+      <li>유형: <b>따라 읽기</b>(읽을 문장) / <b>자유 말하기</b>(질문)</li>
+      <li>마감, 최소·최대 길이, 제출 횟수(기본 3번)</li>
+      <li>예시 음성: 직접 녹음하거나 파일 올리기. 따라 읽기에 안 넣으면 원어민 자동 음성이 생겨요.</li>
+      <li><b>마감 전날 알림</b> 칸: 켜 두면 전날 저녁 8시에 안 낸 학생 학부모에게 문자 (원장님이 전체 스위치를 켠 뒤부터)</li>
+      <li><span class="btn">게시하기</span> → 학생에게 바로 보여요. <span class="btn">임시저장</span>은 안 보여요.</li>
+    </ol>
+    <p>숙제 목록의 <span class="btn">안 낸 학생 N명 보기</span>로 수업 중에 바로 확인해요. 지난 숙제는 복사해서 다시 쓸 수 있어요.</p>
+
+    <h2>② 제출 현황 ([제출 현황] 탭)</h2>
+    <p>반을 고르면 학생 × 숙제 표가 나와요. 칸 상태:</p>
+    <table>
+      <tr><td><b>분석 중</b></td><td>AI가 듣는 중 (보통 1분 안)</td></tr>
+      <tr><td><b>검토 대기</b></td><td>AI 피드백 초안 준비됨 → 확인하고 승인</td></tr>
+      <tr><td><b>확인 필요</b></td><td>너무 짧음·소리 작음·다른 문장·질문과 다른 대답 의심 → <b>꼭 직접 들어 보기</b></td></tr>
+      <tr><td><b>분석 실패</b></td><td>열어서 <span class="btn">다시 분석</span></td></tr>
+      <tr><td><b>승인 완료</b></td><td>학생에게 피드백이 보여요</td></tr>
+    </table>
+    <p>급할 땐 "검토 대기" 칸을 체크 → <span class="btn">선택한 n건 승인</span> (AI 초안 그대로 나가요).</p>
+  </div>
+  <div>
+    <h2>③ 검토·승인 (칸을 누르면 열림)</h2>
+    <ol>
+      <li>녹음 듣기 (1.25·1.5배속 가능)</li>
+      <li><b>색깔 막대</b>: <span class="c" style="background:#2f9e6e"></span> 영어로 알아들은 말 · <span class="c" style="background:#e8912d"></span> 못 알아들은 소리(한국어·노래·잡음?) · <span class="c" style="background:#bbb"></span> 조용함. 막대를 누르면 그 부분만 들려요. <b>주황이 길면</b> 그 부분을 들어 보세요.</li>
+      <li><b>무작위 확인 1·2·3번</b>: 긴 녹음은 10초씩 세 곳만 들어도 돼요.</li>
+      <li>오른쪽 AI 초안(칭찬·고칠 점·연습 단어·별점)을 읽고 필요하면 고치기. <b>칭찬은 꼭</b> 있어야 승인돼요.</li>
+      <li><span class="btn">승인하고 다음 →</span> (또는 키보드 →). 학생 순서대로 넘어가요.</li>
+    </ol>
+    <p><b>선생님 메모</b>(회색 글)는 학생에게 안 보여요. AI가 받아 적은 문장이 틀렸으면 고쳐 저장할 수 있어요.</p>
+
+    <h2>④ 다시 내게 하기</h2>
+    <ul>
+      <li><span class="btn">다시 녹음 요청</span>: 장난·노래·딴 얘기 등. 횟수를 깎지 않고 1번 더, 3일 동안.</li>
+      <li><span class="btn">재도전 열기</span>: 승인한 뒤 더 잘해 보고 싶은 학생에게 1번 더, 3일 동안.</li>
+    </ul>
+
+    <h2>⑤ 첫 수업 10분 (시범 1주차)</h2>
+    <ol>
+      <li>PIN 카드 나눠 주기 (동의서 낸 학생만 제출 가능)</li>
+      <li>칠판에 주소·반 코드 → 다 같이 로그인 (3분)</li>
+      <li>"홈 화면에 추가" 하게 하기, 마이크 <b>허용</b> 누르게 하기</li>
+      <li>연습 숙제(따라 읽기 한 문장)를 다 같이 녹음·제출 (5분)</li>
+      <li>선생님 화면 [제출 현황]에서 다 들어왔는지 확인</li>
+    </ol>
+    <p>1주차는 <b>따라 읽기</b>만, 2주차부터 자유 말하기를 섞어요.</p>
+  </div>
+  </div>
+
+  <div class="tip"><b>학생이 PIN을 잊었어요 / 동의서를 냈어요</b> → 원장님께 말씀해 주세요 (PIN 재발급·동의 표시는 원장님 화면에서). 다른 선생님이 같은 제출을 보고 있으면 "OO 선생님이 보고 있어요"가 떠요.</div>
+</body>
+</html>

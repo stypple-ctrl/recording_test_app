@@ -12,6 +12,7 @@ let stopKeys = () => {};
 
 export async function showReview(el, queue, i, back) {
   stopPing(); stopKeys();
+  const opened = Date.now(); // 검토 시간 지표 (PRD 11장)
   const item = queue[i];
   const go = (j) => (j < queue.length ? showReview(el, queue, j, back) : (stopPing(), stopKeys(), back()));
   fill(el, h('p', { className: 'muted', textContent: t.loading }));
@@ -101,7 +102,8 @@ export async function showReview(el, queue, i, back) {
       better_expression: free ? better.value.trim() || null : null,
       teacher_note: d.teacher_note ?? null,
     };
-    const r = await rpc('approve_feedback', { p_submission: sub.id, p_final: final, p_stars: stars });
+    const r = await rpc('approve_feedback', { p_submission: sub.id, p_final: final, p_stars: stars,
+      p_review_sec: Math.round((Date.now() - opened) / 1000) });
     approve.disabled = false;
     if (!r.ok) return say(msg, false, R.err[r.error] ?? (r.error === 'network' ? t.err.network : t.err.server_error));
     go(i + 1);

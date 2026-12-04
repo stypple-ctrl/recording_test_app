@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>학부모 동의서 초안</title>
+<!-- 초안: 【 】 칸은 원장님이 채우고, 실제 사용 전 전문가 검토를 권장합니다(PRD 10장). 내용은 앱의 개인정보처리방침(#privacy)과 같게 맞춤. -->
+<style>
+  @page { size: A4; margin: 12mm; }
+  body { font-family: -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; color: #111; margin: 0 auto; max-width: 186mm; line-height: 1.45; font-size: 11.5px; }
+  h1 { font-size: 18px; text-align: center; margin: 0 0 4px; }
+  .sub { text-align: center; margin: 0 0 8px; }
+  h2 { font-size: 12.5px; margin: 8px 0 2px; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { border: 1px solid #555; padding: 3px 6px; text-align: left; vertical-align: top; }
+  th { background: #eee; white-space: nowrap; width: 22%; }
+  .agree { margin: 3px 0 0; }
+  .box { display: inline-block; width: 11px; height: 11px; border: 1.3px solid #111; vertical-align: -1px; margin: 0 2px 0 8px; }
+  .cut { border-top: 2px dashed #555; margin: 10px 0 6px; text-align: center; font-size: 10.5px; color: #555; }
+  .sign td { height: 22px; }
+</style>
+</head>
+<body>
+  <h1>영어 말하기 녹음 숙제(Speaking Box) 개인정보 수집·이용 동의서</h1>
+  <p class="sub">【학원 이름】은 학생의 영어 말하기 숙제를 휴대폰 녹음으로 받고, AI 분석과 선생님 확인을 거쳐 피드백을 드립니다.<br>만 14세 미만 학생은 법정대리인(학부모)의 동의가 있어야 녹음을 낼 수 있습니다.</p>
+
+  <h2>1. 개인정보 수집·이용 (필수)</h2>
+  <table>
+    <tr><th>목적</th><td>영어 말하기 숙제 제출 확인, 발음·말하기 피드백 (AI가 먼저 분석하고 선생님이 확인한 뒤에만 학생에게 보여 줌)</td></tr>
+    <tr><th>항목</th><td>학생 이름, 학년, 학교(선택), 반, 로그인 PIN, 숙제 녹음 음성, 제출 기록, 분석 점수와 피드백</td></tr>
+    <tr><th>보관 기간</th><td>녹음 음성: 제출 후 12개월이 지나면 자동 삭제 · 점수·피드백 글과 학생 정보: 【수강이 끝난 뒤 ○개월】 안에 삭제 (요청하면 바로 삭제)</td></tr>
+  </table>
+  <p class="agree">위 내용에 동의하십니까? <span class="box"></span>동의함 <span class="box"></span>동의하지 않음</p>
+
+  <h2>2. 처리 위탁 및 국외 이전 (필수)</h2>
+  <table>
+    <tr><th>받는 곳 · 국가</th><th>하는 일</th><th>보내는 정보</th><th>보관 기간</th></tr>
+    <tr><td>Supabase (서버: 대한민국 서울)</td><td>정보와 녹음 저장</td><td>1번의 모든 항목</td><td>1번과 같음</td></tr>
+    <tr><td>Microsoft Azure (【국가】)</td><td>발음 평가, 원어민 예시 음성 만들기</td><td>녹음 음성, 숙제 문장</td><td>【업체 확인】</td></tr>
+    <tr><td>Anthropic (【국가】)</td><td>피드백 글 초안 쓰기</td><td>발음 평가 결과, 받아 적은 문장, 숙제 문장, 학년 (이름은 보내지 않음)</td><td>【업체 확인】</td></tr>
+  </table>
+  <p style="margin:2px 0">보내는 때와 방법: 숙제를 제출할 때마다 암호화된 인터넷 통신(HTTPS)으로 보냅니다.</p>
+  <p class="agree">위 내용에 동의하십니까? <span class="box"></span>동의함 <span class="box"></span>동의하지 않음</p>
+
+  <h2>3. 숙제 알림 문자 (선택)</h2>
+  <table>
+    <tr><th>목적 · 항목</th><td>마감 전날 저녁, 아직 내지 않은 숙제가 있으면 문자로 알림 · 학부모 휴대폰 번호 (문자 발송 업체: 솔라피)</td></tr>
+    <tr><th>보관 기간</th><td>학생 정보와 같이 삭제</td></tr>
+  </table>
+  <p class="agree">위 내용에 동의하십니까? <span class="box"></span>동의함 <span class="box"></span>동의하지 않음</p>
+
+  <h2>4. 동의하지 않을 권리</h2>
+  <p style="margin:0">동의하지 않으셔도 됩니다. 1·2번에 동의하지 않으시면 녹음 숙제를 낼 수 없고, 수업 중 다른 방법으로 확인합니다. 3번에 동의하지 않으셔도 녹음 숙제는 낼 수 있습니다. 동의는 언제든 철회할 수 있고, 자녀 정보를 보기·고치기·지우기·처리 멈추기를 요청하실 수 있습니다. 문의: 【담당자 이름 · 전화번호】 · 개인정보처리방침: 【접속 주소】#privacy</p>
+
+  <div class="cut">✂ 아래를 잘라서 학원에 내 주세요</div>
+  <table class="sign">
+    <tr><th>학생 이름 / 반</th><td></td><th>학년</th><td></td></tr>
+    <tr><th>학부모 이름 / 관계</th><td></td><th>휴대폰 번호<br><small>(3번 동의 시)</small></th><td></td></tr>
+    <tr><th>동의 (해당 칸에 ✓)</th><td colspan="3">1. 수집·이용 <span class="box"></span>동의 <span class="box"></span>미동의 &nbsp; 2. 위탁·국외 이전 <span class="box"></span>동의 <span class="box"></span>미동의 &nbsp; 3. 알림 문자 <span class="box"></span>동의 <span class="box"></span>미동의</td></tr>
+    <tr><th>날짜</th><td>20 &nbsp;&nbsp;&nbsp; 년 &nbsp;&nbsp;&nbsp; 월 &nbsp;&nbsp;&nbsp; 일</td><th>서명</th><td></td></tr>
+  </table>
+</body>
+</html>

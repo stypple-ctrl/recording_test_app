@@ -36,6 +36,7 @@ function showPinCards(el, cards, onClose) {
       h('p', { textContent: `${A.cardClass} ${c.class_name ?? ''}` }),
       h('p', { textContent: `${A.classCode} ` }, h('b', { textContent: c.class_code ?? '' })),
       h('p', { textContent: `${A.cardPin} ` }, h('b', { textContent: c.pin })),
+      h('p', { textContent: `${A.cardUrl} ${location.host}` }),
       h('p', { className: 'muted', textContent: A.cardHelp })))),
   );
 }

@@ -394,6 +394,7 @@ export default {
     closeConfirm: 'PIN을 인쇄했나요? 닫으면 다시 볼 수 없어요.',
     cardClass: '반:',
     cardPin: '비밀번호:',
+    cardUrl: '주소:',
     cardHelp: '반 코드 → 내 이름 → 비밀번호 4자리 순서로 들어가요.',
     err: {
       dupClass: '운영 중인 반 중에 같은 이름이 있어요. 다른 이름으로 해 주세요.',
@@ -456,7 +457,7 @@ export default {
       ['4. 맡겨서 처리하는 곳', [
         'Supabase: 정보와 녹음 저장 (서버 위치: 대한민국 서울)',
         'Microsoft Azure: 발음 평가, 원어민 예시 음성 만들기 (녹음 음성, 숙제 문장)',
-        'Anthropic: 피드백 글 초안 쓰기 (발음 평가 결과, 숙제 문장)',
+        'Anthropic: 피드백 글 초안 쓰기 (발음 평가 결과, 받아 적은 문장, 숙제 문장, 학년. 이름은 보내지 않아요)',
         '솔라피: 알림 문자 보내기 (학부모 휴대폰 번호)',
         `Microsoft Azure와 Anthropic은 해외 서버에서 처리할 수 있어요. ${x.abroad}`]],
       ['5. 만 14세 미만 학생', [

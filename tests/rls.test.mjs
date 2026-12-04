@@ -723,15 +723,18 @@ test('승인: 그 반 선생님만, 승인하면 학생에게 고친 최종본�
   assert.ok((await rpc('stuA1', 'approve_feedback', { p_submission: subId, p_final: final, p_stars: 3 })).status >= 400, '학생 거부');
   assert.ok(!(await rpc('stuA1', 'student_feedbacks', {})).data.some((f) => f.submission_id === subId), '승인 전엔 안 보임');
   assert.match(JSON.stringify((await rpc('teacherA', 'approve_feedback', { p_submission: subId, p_final: { praise: ' ' }, p_stars: 3 })).data), /praise_required/);
-  const r = await rpc('teacherA', 'approve_feedback', { p_submission: subId, p_final: final, p_stars: 3 });
+  const r = await rpc('teacherA', 'approve_feedback', { p_submission: subId, p_final: final, p_stars: 3, p_review_sec: 42 });
   assert.ok(r.status < 300, JSON.stringify(r.data));
   assert.equal(await subStatus(subId), 'approved');
   const f = (await rpc('stuA1', 'student_feedbacks', {})).data.find((x) => x.submission_id === subId);
   assert.equal(f.final.praise, '선생님이 고친 칭찬');
   assert.equal(f.stars, 3);
   assert.equal(f.final.teacher_note, undefined, '선생님 메모는 학생에게 안 감');
-  const fb = (await api(`/rest/v1/feedbacks?submission_id=eq.${subId}&select=edited,approved_by`, { headers: svc })).data[0];
-  assert.deepEqual(fb, { edited: true, approved_by: prof.teacherA });
+  const fb = (await api(`/rest/v1/feedbacks?submission_id=eq.${subId}&select=edited,approved_by,review_sec`, { headers: svc })).data[0];
+  assert.deepEqual(fb, { edited: true, approved_by: prof.teacherA, review_sec: 42 }, '검토 시간(초)도 남음');
+  // 1시간 넘게 켜 둔 화면은 지표에서 뺌
+  await rpc('teacherA', 'approve_feedback', { p_submission: subId, p_final: final, p_stars: 3, p_review_sec: 5000 });
+  assert.equal((await api(`/rest/v1/feedbacks?submission_id=eq.${subId}&select=review_sec`, { headers: svc })).data[0].review_sec, null);
 });
 
 test('일괄 승인: "검토 대기"만 AI 초안 그대로 승인, "확인 필요"·다른 반은 건너뜀', async () => {
