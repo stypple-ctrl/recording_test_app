@@ -2,7 +2,8 @@
 // 1초마다 조각(chunk)을 onChunk로 넘겨줌 → 학생 녹음은 이걸 기기에 저장해 끊겨도 이어 갈 수 있게 함(ST-05).
 // 전화 등으로 마이크가 끊기면 녹음을 멈추고 onInterrupt를 부름.
 // onLevel(rms, dt): 0.25초마다 지금 소리 크기(0~1)와 지난 호출 뒤 흐른 초 → 조용하면 자동 멈춤에 씀(ST-05).
-export async function startRecording({ maxSec = 300, onTick, onChunk, onAutoStop, onInterrupt, onLevel } = {}) {
+// onPcm(Float32Array, 표본율): 마이크 소리 그대로 → 따라 읽기 실시간 자막(live.js)에 씀. 마이크를 두 번 열지 않으려고 여기서 나눠 줌.
+export async function startRecording({ maxSec = 300, onTick, onChunk, onAutoStop, onInterrupt, onLevel, onPcm } = {}) {
   if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) throw Object.assign(new Error('no_recorder'), { reason: 'no_recorder' });
   let stream;
   try {
@@ -20,17 +21,27 @@ export async function startRecording({ maxSec = 300, onTick, onChunk, onAutoStop
     lock?.release?.().catch(() => {});
     throw Object.assign(new Error('no_recorder'), { reason: 'no_recorder' });
   }
-  // 소리 크기 재기 (onLevel을 줄 때만)
+  // 소리 크기 재기(onLevel), 소리 나눠 주기(onPcm) — 줄 때만
   let ctx = null; let meter = null; let buf = null;
-  if (onLevel) {
+  if (onLevel || onPcm) {
     try {
       ctx = new (window.AudioContext || window.webkitAudioContext)();
-      meter = ctx.createAnalyser();
-      meter.fftSize = 2048;
-      ctx.createMediaStreamSource(stream).connect(meter);
-      buf = new Float32Array(meter.fftSize);
+      const src = ctx.createMediaStreamSource(stream);
+      if (onLevel) {
+        meter = ctx.createAnalyser();
+        meter.fftSize = 2048;
+        src.connect(meter);
+        buf = new Float32Array(meter.fftSize);
+      }
+      if (onPcm) {
+        // ponytail: ScriptProcessor는 옛 방식이지만 아이폰 포함 어디서나 됨. 끊기면 AudioWorklet으로
+        const tap = ctx.createScriptProcessor(4096, 1, 1);
+        tap.onaudioprocess = (e) => { if (rec.state === 'recording') onPcm(e.inputBuffer.getChannelData(0), ctx.sampleRate); };
+        src.connect(tap);
+        tap.connect(ctx.destination); // 연결해야 돌아감(내보내는 소리는 0)
+      }
       ctx.resume?.().catch(() => {});
-    } catch { ctx = null; meter = null; } // 못 재면 자동 멈춤만 빠지고 녹음은 그대로
+    } catch { ctx = null; meter = null; } // 못 재면 자동 멈춤·자막만 빠지고 녹음은 그대로
   }
   const chunks = [];
   const started = Date.now();

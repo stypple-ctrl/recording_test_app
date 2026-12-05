@@ -43,3 +43,14 @@ test('자동 멈춤: 기침 한 번엔 안 켜지고, 말한 뒤 조용하면 �
   run(j, 0.1, 2);
   assert.equal(j(0, 30).state, 'quiet', '화면이 숨겨졌다 돌아와도 한꺼번에 30초로 세지 않음');
 });
+
+test('노래방 자막: 들린 말 따라 본문 위치 옮기기', async () => {
+  const { follower } = await import('../src/audio/follow.js');
+  const f = follower('She grows tomatoes, cucumbers, and beautiful sunflowers.');
+  assert.equal(f([]), 0);
+  assert.equal(f(['she grows']), 2);
+  assert.equal(f(['She grows tomatoes cooking']), 3); // 잘못 들린 말은 건너뜀
+  assert.equal(f(['She grows tomatoes cooking burgers and beautiful']), 6); // 못 알아들은 단어 하나는 따라잡음
+  assert.equal(f(['She grows']), 6); // 중간 결과가 줄어도 뒤로 안 감
+  assert.equal(f(['She grows tomatoes, cucumbers and beautiful sunflowers.']), 7);
+});

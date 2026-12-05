@@ -7,6 +7,8 @@ import { db, rpc, uploadFile } from '../api.js';
 import { startRecording } from '../audio/recorder.js';
 import { loudness, encodeWav, RATE } from '../audio/wav.js';
 import { autoStopper } from '../audio/autostop.js';
+import { liveCaption } from '../audio/live.js';
+import { follower } from '../audio/follow.js';
 import { standardize, audioErrorText, fileSeconds, MAX_FILE, FILE_TYPES, mmss } from '../audio/field.js';
 import { saveChunk, loadDraft, clearDraft, savePending, loadPending, clearPending } from './draft.js';
 
@@ -79,6 +81,26 @@ export function recordPanel(hw, onSubmitted, { closed = false } = {}) {
       if (s.state === 'warn') { hint.textContent = R.autoStopSoon(s.left); hint.className = 'warn'; }
       if (s.state === 'stop' && !stop.disabled) { trimSec = Math.max(0, s.quiet - 1); stop.disabled = true; rec?.stop(); }
     };
+    // 따라 읽기: 노래방 자막 — 읽은 단어는 색, 지금 읽을 단어는 밑줄. 안 되면 글만 그대로 보임(녹음은 상관없음)
+    const script = hw.type === 'free_talk' ? hw.prompt_question : hw.reference_text;
+    const words = hw.type === 'reading' && script ? script.split(/\s+/).filter(Boolean) : null;
+    const spans = words?.map((w) => h('span', { textContent: w })) ?? [];
+    const liveNote = h('p', { className: 'muted small' });
+    let live = null;
+    if (words) {
+      const follow = follower(script);
+      let shown = -1;
+      live = liveCaption(script, {
+        onWords: (texts) => {
+          const at = follow(texts);
+          if (at === shown) return;
+          shown = at;
+          spans.forEach((sp, i) => { sp.className = i < at ? 'said' : i === at ? 'now' : ''; });
+          spans[at]?.scrollIntoView({ block: 'nearest' });
+        },
+        onFail: () => { liveNote.textContent = R.liveOff; },
+      });
+    }
     try {
       rec = await startRecording({
         maxSec: max - before,
@@ -86,17 +108,19 @@ export function recordPanel(hw, onSubmitted, { closed = false } = {}) {
         onChunk: (blob, mime) => saving.push(saveChunk(key, part, seq++, mime, blob, sec)),
         onInterrupt: () => { interrupted = true; },
         onLevel: autoStop ? onLevel : undefined,
+        onPcm: live ? (d, r) => live.push(d, r) : undefined,
       });
-    } catch (e) { busy = false; return say(msg, false, audioErrorText(e)); }
+    } catch (e) { live?.stop(); busy = false; return say(msg, false, audioErrorText(e)); }
     say(msg, true, '');
     // 읽을 문장(질문)을 녹음 화면 안에 크게 → 위아래로 스크롤하지 않고 보며 읽기
-    const script = hw.type === 'free_talk' ? hw.prompt_question : hw.reference_text;
     fill(box, h('p', { className: 'rec-dot' }, A.recording, ' ', time),
-      script ? h('p', { className: 'script-text rec-script', textContent: script }) : null,
-      hint, stop);
+      words ? h('p', { className: 'script-text rec-script karaoke' }, ...spans.flatMap((sp, i) => (i ? [' ', sp] : [sp])))
+        : script ? h('p', { className: 'script-text rec-script', textContent: script }) : null,
+      liveNote, hint, stop);
     box.scrollIntoView({ block: 'start', behavior: 'smooth' });
     stop.onclick = () => { stop.disabled = true; rec.stop(); };
     const blob = await rec.finished;
+    live?.stop();
     await Promise.all(saving);
     busy = false;
     if (!box.isConnected) return; // 화면을 떠났으면 기기에 저장된 것만 남김
