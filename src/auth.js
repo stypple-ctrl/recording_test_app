@@ -81,14 +81,40 @@ export async function requestReset(email) {
   return r.status === 0 || r.status === 429 ? { ok: false, reason: failReason(r) } : { ok: true };
 }
 
-// 메일 링크(재설정·초대)로 들어왔을 때 주소 # 뒤의 정보를 읽고 지움.
+// ── 구글로 로그인 (선생님·원장) ──
+// 원장님이 등록해 둔 이메일과 같은 구글 계정만 들어옴. 처음 보는 구글 계정은 서버가 막음(새 가입 꺼 둠).
+const GOOGLE_FLAG = 'sb_google';
+
+export function googleLogin() {
+  try { sessionStorage.setItem(GOOGLE_FLAG, '1'); } catch { /* 저장 불가 기기: 오류 문구만 일반 문구로 나옴 */ }
+  const back = encodeURIComponent(location.origin + location.pathname);
+  location.assign(`${SUPABASE_URL}/auth/v1/authorize?provider=google&redirect_to=${back}`);
+}
+
+// 구글에서 돌아온 뒤: 누구인지 확인하고, 선생님·원장이 아니면 바로 로그아웃시킴.
+export async function finishGoogleLogin(link) {
+  const r = await authFetch('/auth/v1/user', { method: 'GET', token: link.access_token });
+  if (r.status !== 200) return { ok: false, reason: r.status === 0 ? 'network' : 'google_failed' };
+  const done = await staffLogin({ ...link, user: r.data });
+  if (!done.ok) await authFetch('/auth/v1/logout', { token: link.access_token });
+  return done;
+}
+
+// 메일 링크(재설정·초대)나 구글 로그인으로 들어왔을 때 주소 뒤의 정보를 읽고 지움.
 export function readAuthLink() {
   const q = new URLSearchParams(location.hash.slice(1));
-  if (!q.has('type') && !q.has('error_code')) return null;
-  history.replaceState(null, '', location.pathname + location.search);
-  if (q.has('error_code')) return { error: 'link_expired' };
+  const qs = new URLSearchParams(location.search);
+  let google = false;
+  try { google = sessionStorage.getItem(GOOGLE_FLAG) === '1'; sessionStorage.removeItem(GOOGLE_FLAG); } catch { /* 무시 */ }
+  const errCode = q.get('error_code') || qs.get('error_code') || q.get('error') || qs.get('error');
+  const fromGoogle = q.has('access_token') && !q.has('type');
+  if (!q.has('type') && !errCode && !fromGoogle) return null;
+  history.replaceState(null, '', location.pathname + (qs.has('error') ? '' : location.search));
+  if (errCode) return { error: !google ? 'link_expired' : errCode === 'signup_disabled' ? 'google_not_registered' : 'google_failed' };
+  const tokens = { access_token: q.get('access_token'), refresh_token: q.get('refresh_token'), expires_at: Number(q.get('expires_at')) };
+  if (fromGoogle) return { ...tokens, google: true };
   if (!['recovery', 'invite'].includes(q.get('type'))) return null;
-  return { access_token: q.get('access_token'), refresh_token: q.get('refresh_token'), expires_at: Number(q.get('expires_at')) };
+  return tokens;
 }
 
 export async function setNewPassword(link, password) {
