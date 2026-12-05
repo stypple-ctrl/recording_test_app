@@ -5,10 +5,16 @@
 // onPcm(Float32Array, 표본율): 마이크 소리 그대로 → 따라 읽기 실시간 자막(live.js)에 씀. 마이크를 두 번 열지 않으려고 여기서 나눠 줌.
 export async function startRecording({ maxSec = 300, onTick, onChunk, onAutoStop, onInterrupt, onLevel, onPcm } = {}) {
   if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) throw Object.assign(new Error('no_recorder'), { reason: 'no_recorder' });
+  // 소리 장치는 버튼을 누른 그 순간(기다리기 전)에 켜야 아이폰이 재워 두지 않음 → 마이크 허락보다 먼저 만듦
+  let ctx = null;
+  if (onLevel || onPcm) {
+    try { ctx = new (window.AudioContext || window.webkitAudioContext)(); ctx.resume?.().catch(() => {}); } catch { ctx = null; }
+  }
   let stream;
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
   } catch (e) {
+    ctx?.close().catch(() => {});
     throw Object.assign(new Error('mic'), { reason: e.name === 'NotAllowedError' || e.name === 'SecurityError' ? 'mic_denied' : 'no_mic' });
   }
   // 녹음 중 화면 꺼짐 방지 (지원하는 기기만)
@@ -19,13 +25,13 @@ export async function startRecording({ maxSec = 300, onTick, onChunk, onAutoStop
   try { rec = new MediaRecorder(stream); } catch {
     stream.getTracks().forEach((tr) => tr.stop());
     lock?.release?.().catch(() => {});
+    ctx?.close().catch(() => {});
     throw Object.assign(new Error('no_recorder'), { reason: 'no_recorder' });
   }
   // 소리 크기 재기(onLevel), 소리 나눠 주기(onPcm) — 줄 때만
-  let ctx = null; let meter = null; let buf = null;
-  if (onLevel || onPcm) {
+  let meter = null; let buf = null;
+  if (ctx) {
     try {
-      ctx = new (window.AudioContext || window.webkitAudioContext)();
       const src = ctx.createMediaStreamSource(stream);
       if (onLevel) {
         meter = ctx.createAnalyser();
@@ -41,7 +47,7 @@ export async function startRecording({ maxSec = 300, onTick, onChunk, onAutoStop
         tap.connect(ctx.destination); // 연결해야 돌아감(내보내는 소리는 0)
       }
       ctx.resume?.().catch(() => {});
-    } catch { ctx = null; meter = null; } // 못 재면 자동 멈춤·자막만 빠지고 녹음은 그대로
+    } catch { ctx.close().catch(() => {}); ctx = null; meter = null; } // 못 재면 자동 멈춤·자막만 빠지고 녹음은 그대로
   }
   const chunks = [];
   const started = Date.now();
@@ -74,7 +80,7 @@ export async function startRecording({ maxSec = 300, onTick, onChunk, onAutoStop
         for (const x of buf) sum += x * x;
         onLevel(Math.sqrt(sum / buf.length), (now - last) / 1000);
       } catch { meter = null; }
-    } else if (ctx?.state === 'suspended') ctx.resume().catch(() => {});
+    } else if (ctx && ctx.state !== 'running' && ctx.state !== 'closed') ctx.resume().catch(() => {}); // 아이폰은 'interrupted'도 있음
     last = now;
   }, 250);
 
