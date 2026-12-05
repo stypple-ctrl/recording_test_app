@@ -54,12 +54,26 @@ export function splitSamples(samples, maxSec = 25) {
 
 const AZ_TICK = 1e7; // Azure 시간 단위: 100나노초
 
+// 따라 읽기는 조각마다 본문 전체를 기준 문장으로 줌(scripted). 그 조각에서 안 읽은 나머지 본문은 Azure가
+// "Omission"으로 붙이고 조각 정확도·발음 종합에 섞음 → 그 단어는 버리고, 정확도는 읽은 단어 평균으로,
+// 발음 종합은 기준 문장 없을 때와 같은 식(가장 낮은 점수 60% + 나머지 20%씩, 2026-12-05 Azure 값으로 확인)으로 다시 셈.
+// 빠뜨린 단어는 조각들을 합친 뒤 compareToReference가 셈.
+function scriptedChunk(nbest) {
+  const said = (nbest.Words ?? []).filter((w) => w.ErrorType !== 'Omission');
+  if (!said.length) return null;
+  const acc = said.reduce((s, w) => s + (w.AccuracyScore ?? 0), 0) / said.length;
+  const [lo, ...rest] = [acc, nbest.FluencyScore ?? 0, nbest.ProsodyScore ?? 0].sort((a, b) => a - b);
+  return { ...nbest, Words: said, AccuracyScore: acc, PronScore: lo * 0.6 + (rest[0] + rest[1]) * 0.2 };
+}
+
 // 조각별 Azure 결과(NBest[0]) → 하나로. 점수는 조각 길이로 가중 평균, 단어 시간은 앞 조각 길이만큼 밀어 줌
-export function mergeAzure(parts) {
+export function mergeAzure(parts, { scripted = false } = {}) {
   const words = [], texts = [];
   const sum = { AccuracyScore: 0, FluencyScore: 0, ProsodyScore: 0, PronScore: 0 };
   let total = 0, offset = 0;
-  for (const { nbest, sec } of parts) {
+  for (const part of parts) {
+    const nbest = part.nbest && scripted ? scriptedChunk(part.nbest) : part.nbest;
+    const { sec } = part;
     if (nbest) {
       texts.push(nbest.Display ?? '');
       for (const k of Object.keys(sum)) sum[k] += (nbest[k] ?? 0) * sec;
@@ -79,8 +93,7 @@ export function mergeAzure(parts) {
 
 const norm = (s) => (s ?? '').toLowerCase().replace(/[’']/g, "'").match(/[a-z0-9']+/g) ?? [];
 
-// 기준 문장 ↔ 인식된 단어 비교 (가장 긴 공통 부분). 조각내도 쓸 수 있게 Azure 대신 직접 계산.
-// PRD 6-4: there → they 처럼 다른 단어를 말한 것도 여기서 "빠뜨림 + 추가"로 잡힘
+// 기준 문장 ↔ 인식된 단어 비교 (가장 긴 공통 부분). 조각마다 본문 전체를 주므로 빠뜨림은 조각을 합친 뒤 여기서 셈.
 export function compareToReference(reference, spokenWords) {
   const ref = norm(reference), said = spokenWords.flatMap(norm);
   const n = ref.length, m = said.length;

@@ -20,18 +20,21 @@ async function rpc(name: string, args: unknown) {
 }
 
 // 무료 요금제는 동시에 여러 건이면 429 → 3·6·12초 기다렸다 다시, 그래도면 DB 재시도로
-async function azure(wav: Uint8Array<ArrayBuffer>): Promise<Record<string, unknown> | null> {
+async function azure(wav: Uint8Array<ArrayBuffer>, ref: string | null): Promise<Record<string, unknown> | null> {
   for (const wait of [3000, 6000, 12000]) {
-    try { return await azureOnce(wav); } catch (e) {
+    try { return await azureOnce(wav, ref); } catch (e) {
       if (!(e instanceof Busy)) throw e;
       await new Promise((ok) => setTimeout(ok, wait + Math.random() * 2000));
     }
   }
-  return azureOnce(wav);
+  return azureOnce(wav, ref);
 }
 
-async function azureOnce(wav: Uint8Array<ArrayBuffer>) {
-  const pa = btoa(JSON.stringify({ GradingSystem: 'HundredMark', Granularity: 'Word', Dimension: 'Comprehensive', EnableProsodyAssessment: 'True' }));
+// ref: 따라 읽기 본문. 주면 Azure가 그 문장을 기대하고 들어서 비슷한 소리를 엉뚱한 말로 받아 적지 않음
+// (기준 문장 없이 받아 적으면 cucumbers → cooking burgers, of my year → over my ear 처럼 틀림, 2026-12-05 확인)
+async function azureOnce(wav: Uint8Array<ArrayBuffer>, ref: string | null) {
+  const opts = { GradingSystem: 'HundredMark', Granularity: 'Word', Dimension: 'Comprehensive', EnableProsodyAssessment: 'True' };
+  const pa = btoa(unescape(encodeURIComponent(JSON.stringify(ref ? { ...opts, ReferenceText: ref, EnableMiscue: true } : opts))));
   const res = await fetch(`https://${env('AZURE_SPEECH_REGION')}.stt.speech.microsoft.com/speech/recognition/conversation/cognitiveservices/v1?language=en-US&format=detailed`, {
     method: 'POST',
     headers: {
@@ -95,9 +98,10 @@ async function analyze(job_id: string, job: any) {
     const samples = readWav(new Uint8Array(await file.arrayBuffer()));
     const audioSec = samples.length / 16000;
 
+    const scripted = job.type === 'reading' && !!job.reference_text?.trim();
     const parts = [];
-    for (const p of splitSamples(samples, s.azure_chunk_sec)) parts.push({ sec: p.length / 16000, nbest: await azure(writeWav(p)) });
-    const m = mergeAzure(parts);
+    for (const p of splitSamples(samples, s.azure_chunk_sec)) parts.push({ sec: p.length / 16000, nbest: await azure(writeWav(p), scripted ? job.reference_text : null) });
+    const m = mergeAzure(parts, { scripted });
     const wordCount = m.words.length;
     const cmp = job.type === 'reading'
       ? compareToReference(job.reference_text, m.words.map((w: { Word: string }) => w.Word))
@@ -119,7 +123,7 @@ async function analyze(job_id: string, job: any) {
     await rpc('finish_analysis_job', {
       p_job: job_id,
       p_analysis: {
-        mode: 'unscripted',
+        mode: scripted ? 'scripted' : 'unscripted',
         accuracy: m.accuracy, fluency: m.fluency, prosody: m.prosody, pron_score: m.pron_score, completeness: cmp.completeness,
         transcript: m.transcript,
         word_details: {

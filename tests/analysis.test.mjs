@@ -41,6 +41,25 @@ test('Azure 조각 결과 합치기: 길이로 가중 평균, 단어 시간 밀�
   assert.equal(m.words[1].Offset, 21e7);
 });
 
+test('따라 읽기(본문 함께 보냄): 조각마다 붙는 "안 읽은 나머지 본문"은 빠뜨림·점수에서 빠짐', () => {
+  const w = (Word, AccuracyScore, ErrorType = 'None') => ({ Word, AccuracyScore, ErrorType, Offset: 0 });
+  const ref = 'She grows cucumbers. I love my year.';
+  // 2026-12-05 실제 Azure 모양: 앞 조각은 뒷문장을, 뒤 조각은 앞문장을 Omission(0점)으로 붙이고 정확도·발음 종합을 깎음
+  const m = mergeAzure([
+    { sec: 20, nbest: { Display: 'She grows cucumbers.', AccuracyScore: 45, FluencyScore: 90, ProsodyScore: 80, PronScore: 60,
+      Words: [w('she', 90), w('grows', 80), w('cucumbers', 70, 'Mispronunciation'), w('I', 0, 'Omission'), w('love', 0, 'Omission'), w('my', 0, 'Omission'), w('year', 0, 'Omission')] } },
+    { sec: 10, nbest: { Display: 'I love my year.', AccuracyScore: 50, FluencyScore: 100, ProsodyScore: 90, PronScore: 55,
+      Words: [w('She', 0, 'Omission'), w('grows', 0, 'Omission'), w('cucumbers', 0, 'Omission'), w('i', 100), w('love', 100), w('my', 100), w('year', 100)] } },
+  ], { scripted: true });
+  assert.equal(m.words.length, 7);
+  assert.equal(m.accuracy, 86.7); // (80×20 + 100×10) / 30
+  assert.equal(m.pron_score, 86); // 앞 조각 80×0.6+(80+90)×0.2=82, 뒤 조각 100 → (82×20+100×10)/30
+  const cmp = compareToReference(ref, m.words.map((x) => x.Word));
+  assert.deepEqual([cmp.completeness, cmp.omitted, cmp.inserted], [100, [], []]);
+  // 기준 문장 없이(자유 말하기) 합칠 때는 Azure 점수 그대로
+  assert.equal(mergeAzure([{ sec: 1, nbest: { AccuracyScore: 45, PronScore: 60, Words: [] } }]).accuracy, 45);
+});
+
 test('기준 문장 비교: 빠뜨림·추가·완성도', () => {
   const r = compareToReference('I think the weather is nice.', ['i', 'think', 'they', 'weather', 'is', 'very', 'nice']);
   assert.deepEqual(r.omitted, ['the']);
