@@ -18,3 +18,10 @@
 
 ## M5 전에
 - [ ] 솔라피 계정 + 발신번호 등록
+
+## 구글 로그인 (2026-12-05 완료)
+- [x] Google Cloud 프로젝트 `speaking-box-login` → Google 인증 플랫폼 → 클라이언트 "Speaking Box 웹"
+  - 승인된 JavaScript 원본: `https://speaking-box.pages.dev`, `http://localhost:5173`
+  - 승인된 리디렉션 URI: `https://mbnvpqyzapmevhwwkzpt.supabase.co/auth/v1/callback`
+- [x] Supabase → Authentication → Sign In / Providers → Google: 클라이언트 ID·비밀값 입력 (비밀값은 대시보드에만)
+- 주소를 바꾸면(맞춤 도메인 등) 위 "승인된 JavaScript 원본"과 Supabase URL Configuration의 허용 주소에 새 주소를 추가
