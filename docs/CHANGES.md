@@ -330,3 +330,8 @@ PRD와 달라진 점을 날짜·이유와 함께 적습니다. (작업계약서 
 - 설정(원장님 승인): Google Cloud 프로젝트 `speaking-box-login`(stypple@gmail.com, 동의 화면 앱 이름 "Speaking Box", 프로덕션 게시, 기본 범위 email·profile만), OAuth 웹 클라이언트 "Speaking Box 웹". Supabase → Authentication → Sign In / Providers → Google 켬(클라이언트 ID·비밀값은 대시보드에만 있음, 저장소에 없음).
 - 내가 정한 것: 버튼은 선생님 로그인 화면에만 둠. 구글 로그인 뒤 선생님·원장이 아니면 바로 로그아웃시킴.
 - 알아 둘 점: 구글 화면에 "mbnvpqyzapmevhwwkzpt.supabase.co(으)로 이동"이라고 보임(Supabase 기본 주소). 바꾸려면 Supabase 유료 맞춤 도메인이 필요.
+
+## 2026-12-06 — 체험 데이터 정리 (원장님 지시)
+- 제출 6건(체험 반 5건, 초3 Apple 1건)과 녹음 파일 6개, 딸린 분석·피드백을 모두 지움. 원장님 목소리로 낸 시험 제출이라서. 선생님 예시 음성(model-audio)은 그대로 둠.
+- 체험 반(초4 Grape, 반 코드 DEMO01)에 숙제 10개 추가(중2~3 수준, 5문장): 따라 읽기 6개, 자유 말하기 4개. 마감 12/12·12/19·12/26 21:00, 제출 3번까지.
+- README를 지금 상태(M0~M6, AI 채점 방법, 노래방 자막, 체험 순서)에 맞게 다시 씀.
